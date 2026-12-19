@@ -22,6 +22,7 @@ export type Data = Record<
   | 'task_labels'
   | 'task_checklist_items'
   | 'task_activity'
+  | 'mcp_trace'
   | 'github_repositories'
   | 'github_commits'
   | 'task_commit_links'
@@ -46,6 +47,7 @@ export const emptyData = (): Data => ({
   task_labels: [],
   task_checklist_items: [],
   task_activity: [],
+  mcp_trace: [],
   github_repositories: [],
   github_commits: [],
   task_commit_links: [],

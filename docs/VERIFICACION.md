@@ -1,5 +1,15 @@
 # Verificación de la entrega 1.0.0
 
+## Integración MCP (migración 012)
+
+- Servidor STDIO por proyecto, permisos locales/remotos y escritura directa explícita; aprobación opcional, idempotencia de escritura, validación de proyecto y estado en la misma transacción de edición y auditoría. No accede al token GitHub ni ejecuta comandos de código.
+- Adaptador HTTPS con Bearer, sesiones y TLS; no se ha desplegado un servidor ni se han conectado cuentas de IA. Para ChatGPT web, se documenta el túnel oficial autenticado.
+- Formato colaborativo 4 conserva versiones 1/2/3 y añade metadatos mínimos de trazabilidad; los vínculos nativos, caché GitHub, permisos, propuestas y evidencias permanecen locales. Todos los colaboradores deben actualizar antes de sincronizar.
+- Verificación de esta entrega: `npm run check`, `npm run test` (40), `npm run build:web`, `python3 -m unittest discover -s tests -q` (46, incluidas 3 de migración y 1 de HTTPS con STDIO simulado) y `git diff --check` correctos. Se mantiene la advertencia de tamaño del bundle.
+- No hay Rust ni Cargo en este entorno. Las nuevas pruebas Rust, compilación nativa, migración desde el binario previo en macOS/Windows, sesiones reales de clientes MCP y sincronización GitHub real quedan pendientes. No se creó ningún commit ni se publicó el código.
+- Guía y límites: [MCP.md](MCP.md).
+
+
 **Historial de verificaciones:** las cifras y limitaciones de este documento corresponden a revisiones anteriores. Para la evidencia de esta estabilización y los límites vigentes, consultar [ESTABILIZACION.md](ESTABILIZACION.md).
 
 ## Ítems de trabajo y criterios de aceptación

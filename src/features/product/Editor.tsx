@@ -658,6 +658,21 @@ function StandardEntityModal({ spec, close }: { spec: Spec; close: () => void })
             </fieldset>
           )}
 
+          {table === 'tasks' && row && c.data.mcp_trace.some((entry) => entry.task_id === row.id && entry.project_id === projectId) && (
+            <section className="module section-space">
+              <h3>{c.t('Trazabilidad MCP', 'MCP traceability')}</h3>
+              {c.data.mcp_trace.filter((entry) => entry.task_id === row.id && entry.project_id === projectId)
+                .sort((a, b) => text(b, 'created_at').localeCompare(text(a, 'created_at'))).map((entry) => (
+                  <div className="record-row" key={entry.id}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <strong>{({ create_task: c.t('Tarea creada', 'Task created'), update_task: c.t('Tarea editada', 'Task edited'), update_checklist: c.t('Ítem actualizado', 'Item updated'), add_checklist: c.t('Ítem añadido', 'Item added'), link_commit: c.t('Commit vinculado', 'Commit linked') } as Record<string, string>)[text(entry, 'action')]}</strong>
+                      <small className="muted" style={{ display: 'block' }}>{entry.mode === 'direct' ? c.t('Escritura directa', 'Direct write') : c.t('Revisión local', 'Local review')} · {new Date(text(entry, 'created_at')).toLocaleString()}</small>
+                      {entry.sha && <p className="mcp-config">{text(entry, 'repo')} · <code>{text(entry, 'sha')}</code></p>}
+                    </div>
+                  </div>
+                ))}
+            </section>
+          )}
           {table === 'tasks' && row && (
             <section className="module section-space" aria-labelledby="linked-development-title">
               <div className="spread">

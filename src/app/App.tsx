@@ -198,6 +198,30 @@ export function App() {
     void initialize();
   }, [initialize]);
 
+  // MCP writes from separate processes share SQLite; refresh only when the
+  // trace revision changes, without polling the entire workspace.
+  useEffect(() => {
+    if (!loaded) return;
+    let alive = true;
+    let last: string | undefined;
+    let running = false;
+    const poll = async () => {
+      if (document.hidden || running) return;
+      running = true;
+      try {
+        const revision = await api<string>('mcp_revision');
+        if (alive && last !== revision) {
+          await refresh();
+          last = revision;
+        }
+      } catch { /* A busy database is retried on the next poll. */ }
+      finally { running = false; }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 5000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [loaded, refresh]);
+
   const syncMode = data.settings.github_auto_sync ?? 'manual';
   const syncInterval = Number(data.settings.github_sync_interval_minutes) || 30;
   useEffect(() => {

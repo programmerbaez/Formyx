@@ -21,6 +21,7 @@ const TABLES: &[(&str, &str, &str)] = &[
     ("tasks","tasks.md","id,number,title,description,status,priority,kind,estimate,due_date,position,external_id,column_id,cycle_id,milestone_id,assignee_id,created_at,archived_at"),
     ("task_checklist_items","checklists.md","id,task_id,title,completed,position,item_type"),
     ("task_labels","task-labels.md","task_id,label_id"),
+    ("mcp_trace","mcp-trace.md","id,task_id,action,mode,repo,sha,item_id,created_at"),
 ];
 fn error(message: &str) -> AppError { AppError::new("team_sync", message) }
 fn read_rows(c: &Connection, query: &str, project: &str) -> AppResult<Vec<Value>> {
@@ -45,7 +46,7 @@ fn snapshot(c: &Connection, project: &str) -> AppResult<Value> {
     let source: i64 = c.query_row("SELECT github_id FROM github_repositories WHERE project_id=?1 AND github_id IS NOT NULL", [project], |r| r.get(0))
         .map_err(|_| error("Vincula e importa primero el repositorio de código."))?;
     let p = read_rows(c, &format!("SELECT {PROJECT_FIELDS} FROM projects WHERE id=?1"), project)?;
-    let mut result = json!({"format":3,"source_repo_id":source,"project":p.first().ok_or_else(|| error("Proyecto inexistente."))?});
+    let mut result = json!({"format":4,"source_repo_id":source,"project":p.first().ok_or_else(|| error("Proyecto inexistente."))?});
     for (table, _, fields) in TABLES {
         let order = if *table == "task_labels" { "task_id,label_id" } else { "id" };
         result[*table] = json!(read_rows(c, &format!("SELECT {fields} FROM {table} WHERE project_id=?1 ORDER BY {order}"), project)?);
@@ -235,7 +236,7 @@ fn parse_markdown(content: &str) -> AppResult<Value> {
     serde_json::from_str(body).map_err(|_| error("JSON de Formyx inválido."))
 }
 fn files(data: &Value) -> Vec<(&'static str, String)> {
-    let mut result = vec![("project.md", markdown("Proyecto", &json!({"format":3,"source_repo_id":data["source_repo_id"],"project":data["project"]})))];
+    let mut result = vec![("project.md", markdown("Proyecto", &json!({"format":4,"source_repo_id":data["source_repo_id"],"project":data["project"]})))];
     for (table,file,_) in TABLES { result.push((*file, markdown(table,&data[*table]))); }
     result.push(("assignees.md", markdown("Responsables", &data["assignees"])));
     result.push(("wiki.md", markdown("Wiki", &data["analysis"]["wiki"])));
@@ -263,10 +264,10 @@ fn remote_snapshot(remote: &Remote, base: &str, tree: &Value) -> AppResult<Optio
         parse_markdown(&remote.request(Method::GET,&format!("{base}/git/blobs/{}",sha(&entry["sha"])?),None,true)?)
     };
     let mut data = read("project.md")?;
-    if (data["format"] != 1 && data["format"] != 2 && data["format"] != 3) || !data.is_object() { return Err(error("Versión de sincronización incompatible.")); }
-    for (table,file,_) in TABLES { data[*table] = read(file)?; }
+    if (data["format"] != 1 && data["format"] != 2 && data["format"] != 3 && data["format"] != 4) || !data.is_object() { return Err(error("Versión de sincronización incompatible.")); }
+    for (table,file,_) in TABLES { if *table=="mcp_trace" && data["format"]!=4 {continue;} data[*table] = read(file)?; }
     data["assignees"] = read("assignees.md")?;
-    if data["format"]==2 || data["format"]==3 {
+    if data["format"]==2 || data["format"]==3 || data["format"]==4 {
         let wiki=read("wiki.md")?; let architecture=read("architecture.md")?;
         if wiki.is_null() && !architecture.is_null(){return Err(error("Arquitectura sin Wiki."));}
         data["analysis"]=if wiki.is_null(){Value::Null}else{json!({"wiki":wiki,"architecture":architecture})};
@@ -274,11 +275,11 @@ fn remote_snapshot(remote: &Remote, base: &str, tree: &Value) -> AppResult<Optio
     if data.to_string().len()>LIMIT { return Err(error("Datos compartidos demasiado grandes.")); }
     Ok(Some(data))
 }
-// Formats 1/2 did not distinguish acceptance criteria from ordinary items.
+// Formats 1/2 did not distinguish acceptance criteria; formats 1–3 lack MCP trace.
 fn upgrade_checklist_format(data: &mut Value) -> AppResult<()> {
     let legacy = data["format"] == 1 || data["format"] == 2;
     if data["format"] == 1 { data["analysis"] = Value::Null; }
-    if !legacy && data["format"] != 3 { return Err(error("Versión de sincronización incompatible.")); }
+    if !legacy && data["format"] != 3 && data["format"] != 4 { return Err(error("Versión de sincronización incompatible.")); }
     let rows = data["task_checklist_items"].as_array_mut().ok_or_else(|| error("Lista de ítems inválida."))?;
     for row in rows {
         let entry = row.as_object_mut().ok_or_else(|| error("Ítem inválido."))?;
@@ -287,7 +288,11 @@ fn upgrade_checklist_format(data: &mut Value) -> AppResult<()> {
             return Err(error("Tipo de ítem compartido inválido."));
         }
     }
-    data["format"] = json!(3);
+    if data["format"] != 4 {
+        data["mcp_trace"] = json!([]);
+    }
+    if !data["mcp_trace"].is_array() {return Err(error("Trazabilidad MCP inválida."));}
+    data["format"] = json!(4);
     Ok(())
 }
 
@@ -295,9 +300,10 @@ fn legacy_checklist_snapshot(local: &Value, version: i64) -> Value {
     let mut legacy = local.clone();
     legacy["format"] = json!(version);
     if version == 1 { legacy.as_object_mut().unwrap().remove("analysis"); }
-    if let Some(rows) = legacy["task_checklist_items"].as_array_mut() {
+    legacy.as_object_mut().unwrap().remove("mcp_trace");
+    if version<3 { if let Some(rows) = legacy["task_checklist_items"].as_array_mut() {
         for row in rows { if let Some(obj) = row.as_object_mut() { obj.remove("item_type"); } }
-    }
+    }}
     legacy
 }
 
@@ -341,7 +347,7 @@ fn run(db: &Database, remote: &Remote, project: &str, resolution: &str) -> AppRe
     let tree_sha = sha(&commit["tree"]["sha"])?;
     let tree = remote.json(Method::GET,&format!("{path}/git/trees/{tree_sha}"),None)?;
     let mut shared = remote_snapshot(remote,&path,&tree)?;
-    let old_remote=shared.as_ref().filter(|v|v["format"]==1 || v["format"]==2).map(digest);
+    let old_remote=shared.as_ref().filter(|v|v["format"]==1 || v["format"]==2 || v["format"]==3).map(digest);
     if let Some(data) = &mut shared {
         if data["source_repo_id"] != local["source_repo_id"] { return Err(error("Este destino pertenece a otro repositorio de código.")); }
         upgrade_checklist_format(data)?;
@@ -354,7 +360,7 @@ fn run(db: &Database, remote: &Remote, project: &str, resolution: &str) -> AppRe
     if common.is_none() {
         if old_remote.as_deref()==cfg.base.as_deref() && cfg.base.is_some() { common=shared.clone(); }
         else if cfg.base.is_some() {
-            for version in [2, 1] {
+            for version in [3, 2, 1] {
                 let mut legacy=legacy_checklist_snapshot(&local,version);
                 if cfg.base.as_deref()==Some(digest(&legacy).as_str()) {
                     upgrade_checklist_format(&mut legacy)?;
@@ -539,7 +545,7 @@ mod tests {
         let mut old=json!({"format":2,"analysis":null,"task_checklist_items":[{"id":"i","title":"Build","completed":1,"position":0}]});
         let old_hash=digest(&old);
         upgrade_checklist_format(&mut old).unwrap();
-        assert_eq!(old["format"],3);
+        assert_eq!(old["format"],4);
         assert_eq!(old["task_checklist_items"][0]["item_type"],"item");
         assert_eq!(digest(&legacy_checklist_snapshot(&old,2)),old_hash);
         old["task_checklist_items"][0]["item_type"]=json!("criterion");
@@ -567,6 +573,7 @@ mod tests {
             c.execute("INSERT INTO project_columns(id,project_id,name) VALUES (?1,'p','Pending')",[&column])?;
             c.execute("INSERT INTO tasks(id,project_id,number,title,column_id) VALUES (?1,'p',7,'Build',?2)",params![id,column])?;
             c.execute("INSERT INTO task_checklist_items(id,task_id,project_id,title,completed,item_type) VALUES (?1,?2,'p','Tests pass',1,'criterion')",params![domain::new_id(),id])?;
+            c.execute("INSERT INTO mcp_trace(id,project_id,task_id,action,mode,repo,sha) VALUES (?1,'p',?2,'link_commit','direct','owner/code',?3)",params![domain::new_id(),id,"a".repeat(40)])?;
             Ok(())
         }).unwrap();
         let source=first.with_connection(|c|snapshot(c,"p")).unwrap();

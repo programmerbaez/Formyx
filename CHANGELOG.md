@@ -1,5 +1,15 @@
 # Historial de cambios
 
+## Sin publicar — MCP y trazabilidad de asistentes
+
+- Servidor MCP STDIO aislado por proyecto; propuestas, escritura directa opt-in e idempotencia de operaciones.
+- Lectura de tareas, ítems, criterios y commits cacheados; alta/edición de mejoras, edición de elementos y vínculos por SHA completo.
+- Migración SQLite 012 con permisos y auditoría transaccional; panel de configuración y traza por tarea.
+- Adaptador HTTPS opcional con autenticación Bearer y sesiones, guía de túnel autenticado para ChatGPT web.
+- Sincronización privada formato 4 con metadatos mínimos de trazabilidad, sin compartir permisos, evidencia privada ni credenciales. Lectura compatible de formatos 1–3.
+- Pruebas web/SQL/transporte simulado verificadas; pruebas Rust y clientes reales pendientes.
+
+
 ## Cambios sin publicar
 
 - Tareas: listas independientes de ítems de trabajo y criterios de aceptación, edición en creación o modificación de tarea, progreso combinado en editor, lista y Kanban. Guardado atómico, detección de cambios concurrentes, historial, copias y exportación. Migración 011 con respaldo, formato colaborativo 3 y paquete de espacio 2 (lectura de anteriores conservada). No mueve tarjetas automáticamente.

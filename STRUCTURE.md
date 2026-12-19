@@ -35,3 +35,13 @@ La UI invoca comandos Tauri por `features/product/model.ts`. `Context` comparte 
 SQLite es fuente de verdad. La migración 003 respalda la base de datos antes de aplicar el cambio y conserva tareas al asignarlas a columnas por proyecto. `product.rs` contiene las operaciones de la candidata; su separación posterior en submódulos CRUD, respaldos e intercambio es una mejora de mantenimiento recomendada. Las operaciones críticas son transaccionales. GitHub utiliza un cliente HTTP con destino fijo y sin redirecciones. La app no contiene servidor remoto.
 
 La identidad visible es Formyx; los nombres internos de almacenamiento y el identificador Tauri heredados de DevFlow permanecen por compatibilidad. Los recursos de marca están en `public/` y `src-tauri/icons/`.
+
+
+## Integración MCP
+
+- `src-tauri/src/mcp.rs`: servidor STDIO, herramientas acotadas, permisos y auditoría.
+- `src-tauri/migrations/012_mcp.sql`: acceso, propuestas y trazabilidad.
+- `src/features/product/McpPanel.tsx`: configuración y revisión por proyecto.
+- `scripts/mcp-https.mjs`: adaptador HTTPS opcional independiente, sin dependencias npm nuevas.
+- `docs/MCP.md`: configuración de clientes y límites.
+- `tests/test_mcp.py`, `tests/test_mcp_https.py`: comprobaciones independientes de migración y transporte con servidor simulado.

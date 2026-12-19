@@ -34,6 +34,7 @@ import {
   X,
 } from 'lucide-react';
 import { TeamSync } from './TeamSync';
+import { McpPanel } from './McpPanel';
 import { TaskChecklistProgress } from './TaskChecklist';
 import { checklistForTask } from './checklistModel';
 import { SafeMarkdown } from './MarkdownEditor';
@@ -714,6 +715,7 @@ export function ProjectSettings() {
         </div>
       </div>
       <TeamSync key={c.project.id} project={c.project.id} />
+      <McpPanel key={`mcp-${c.project.id}`} project={c.project.id} />
       <div className="module section-space">
         <h2>{c.t('Proveedor de análisis', 'Analysis provider')}</h2>
         <label><span>{c.t('Proveedor para este proyecto', 'Provider for this project')}</span>

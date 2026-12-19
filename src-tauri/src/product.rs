@@ -29,6 +29,7 @@ const TABLES: &[&str] = &[
     "task_labels",
     "task_checklist_items",
     "task_activity",
+    "mcp_trace",
     "github_repositories",
     "github_commits",
     "task_commit_links",
@@ -515,6 +516,23 @@ pub fn save_with_checklist(
     labels: Option<Vec<String>>,
     checklist: Option<ChecklistChange>,
 ) -> AppResult<String> {
+    db.with_connection(|conn| {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let result = save_with_checklist_tx(&tx, table, id, scope, values, labels, checklist)?;
+        tx.commit()?;
+        Ok(result)
+    })
+}
+
+pub(crate) fn save_with_checklist_tx(
+    tx: &rusqlite::Transaction<'_>,
+    table: &str,
+    id: Option<String>,
+    scope: Option<String>,
+    values: Value,
+    labels: Option<Vec<String>>,
+    checklist: Option<ChecklistChange>,
+) -> AppResult<String> {
     if checklist.is_some() && table != "tasks" {
         return Err(invalid("Los ítems solo corresponden a tareas."));
     }
@@ -532,8 +550,6 @@ pub fn save_with_checklist(
         sql_value(k, v)?;
     }
 
-    db.with_connection(|conn| {
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let creating = id.is_none();
         let id = id.unwrap_or_else(domain::new_id);
         let mut old_task: Option<(String, String, String, String, Option<String>)> = None;
@@ -845,9 +861,7 @@ pub fn save_with_checklist(
 
         let w = workspace_for(&tx, table, &id)?;
         log(&tx, &w, table, &id, if creating { "created" } else { "updated" })?;
-        tx.commit()?;
         Ok(id)
-    })
 }
 
 pub fn create_project_with_template(
@@ -1661,10 +1675,17 @@ pub fn delete_checklist_item(db: &Database, id: &str) -> AppResult<()> {
 }
 
 pub fn link_task_commit(db: &Database, task_id: &str, commit_id: &str) -> AppResult<String> {
-    domain::id(task_id)?;
-    domain::id(commit_id)?;
     db.with_connection(|conn| {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let result = link_task_commit_tx(&tx, task_id, commit_id)?;
+        tx.commit()?;
+        Ok(result)
+    })
+}
+
+pub(crate) fn link_task_commit_tx(tx: &rusqlite::Transaction<'_>, task_id: &str, commit_id: &str) -> AppResult<String> {
+    domain::id(task_id)?;
+    domain::id(commit_id)?;
         let project_id: String = tx
             .query_row("SELECT project_id FROM tasks WHERE id=?1", [task_id], |r| r.get(0))
             .map_err(|_| missing())?;
@@ -1685,7 +1706,6 @@ pub fn link_task_commit(db: &Database, task_id: &str, commit_id: &str) -> AppRes
             )
             .optional()?
         {
-            tx.commit()?;
             return Ok(existing);
         }
 
@@ -1709,9 +1729,7 @@ pub fn link_task_commit(db: &Database, task_id: &str, commit_id: &str) -> AppRes
         )?;
         let w = workspace_for(&tx, "tasks", task_id)?;
         log(&tx, &w, "tasks", task_id, "updated")?;
-        tx.commit()?;
         Ok(id)
-    })
 }
 
 pub fn unlink_task_commit(db: &Database, task_id: &str, commit_id: &str) -> AppResult<()> {

@@ -6,6 +6,7 @@ pub mod domain;
 pub mod errors;
 pub mod github;
 pub mod product;
+pub mod mcp;
 pub mod team_sync;
 mod team_merge;
 pub mod repositories;
@@ -26,6 +27,10 @@ pub fn run() -> tauri::Result<()> {
         })
         .invoke_handler(tauri::generate_handler![
             commands::database_info,
+            mcp::mcp_state,
+            mcp::mcp_revision,
+            mcp::mcp_set_enabled,
+            mcp::mcp_review,
             team_sync::team_configure,
             team_sync::team_invite,
             team_sync::team_invitations,
