@@ -128,7 +128,7 @@ export function Progress({ rows, columns }: { rows: Row[]; columns?: Row[] }) {
   const c = useProduct();
   const semantic = columns ? projectProgress(rows, columns) : undefined;
   const p = semantic ? { ...semantic, total: semantic.nonCancelled } : progress(rows);
-  if (columns && !p.total) return <div className="progress-group"><small className="muted">{c.t('Sin tareas activas', 'No active tasks')}</small></div>;
+  if (!p.total) return <div className="progress-group"><small className="muted">{c.t('Sin tareas para calcular', 'No tasks to measure')}</small></div>;
   return (
     <div className="progress-group">
       <div className="spread">
@@ -137,7 +137,7 @@ export function Progress({ rows, columns }: { rows: Row[]; columns?: Row[] }) {
         </small>
         <small>{p.percent === null ? '—' : `${p.percent}%`}</small>
       </div>
-      <div className="progress-track">
+      <div className="progress-track" role={p.percent === null ? undefined : 'progressbar'} aria-hidden={p.percent === null || undefined} aria-label={c.t('Tareas completadas', 'Tasks completed')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={p.percent ?? undefined}>
         <div style={{ width: `${p.percent ?? 0}%` }} />
       </div>
     </div>
@@ -614,7 +614,7 @@ export function Projects() {
                         {stats.percent == null ? '' : ` · ${stats.percent}%`}
                       </small>
                     </div>
-                    <div className="progress-track" role="progressbar" aria-label={c.t('Progreso de tareas', 'Task progress')} aria-valuenow={stats.percent ?? 0} aria-valuemin={0} aria-valuemax={100}>
+                    <div className="progress-track" role={stats.percent === null ? undefined : 'progressbar'} aria-hidden={stats.percent === null || undefined} aria-label={c.t('Progreso de tareas', 'Task progress')} aria-valuenow={stats.percent ?? undefined} aria-valuemin={0} aria-valuemax={100}>
                       <div className="progress-fill" style={{ width: `${stats.percent ?? 0}%` }} />
                     </div>
                     <small className="muted">
@@ -1683,7 +1683,7 @@ export function Stages({ table }: { table: 'cycles' | 'milestones' }) {
                     </>
                   )}
                 </div>
-                <Progress rows={c.tasks.filter((t) => t[field] === r.id)} />
+                <Progress rows={c.tasks.filter((t) => t[field] === r.id)} columns={c.data.project_columns.filter((column) => column.project_id === r.project_id)} />
                 <div className="section-space">
                   <button
                     type="button"
@@ -2124,7 +2124,7 @@ export function Analytics() {
               </strong>
               <StatusBadge value={text(p, 'status')} />
             </div>
-            <Progress rows={all.filter((t) => t.project_id === p.id)} />
+            <Progress rows={all.filter((t) => t.project_id === p.id)} columns={c.data.project_columns.filter((column) => column.project_id === p.id)} />
           </div>
         ))}
         {!list.length && <p className="muted">{c.t('No hay proyectos activos.', 'No active projects.')}</p>}
@@ -2358,8 +2358,7 @@ export function ProjectOverview() {
   return (
     <section className="dashboard">
       <Title
-        title={p ? text(p, 'name') : c.t('Resumen del proyecto', 'Project overview')}
-        description={p ? text(p, 'description') : undefined}
+        title={c.t('Resumen del proyecto', 'Project overview')}
         action={
           p ? { label: c.t('Nueva tarea', 'New task'), onClick: () => c.edit({ table: 'tasks' }) } : undefined
         }
@@ -2393,7 +2392,7 @@ export function ProjectOverview() {
                 </div>
               </div>
 
-              <Progress rows={c.tasks} />
+              <Progress rows={c.tasks} columns={c.data.project_columns.filter((column) => column.project_id === p.id)} />
 
               {p.repository_url && (
                 <button
@@ -2434,7 +2433,7 @@ export function ProjectOverview() {
                         {r.start_date} — {r.end_date}
                       </small>
                     </div>
-                    <Progress rows={c.tasks.filter((t) => t.cycle_id === r.id)} />
+                    <Progress rows={c.tasks.filter((t) => t.cycle_id === r.id)} columns={c.data.project_columns.filter((column) => column.project_id === p.id)} />
                   </div>
                 ))}
                 {!active.length && <p className="muted">{c.t('Sin ciclos activos.', 'No active cycles.')}</p>}

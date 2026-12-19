@@ -2,6 +2,13 @@
 
 **Historial de verificaciones:** las cifras y limitaciones de este documento corresponden a revisiones anteriores. Para la evidencia de esta estabilización y los límites vigentes, consultar [ESTABILIZACION.md](ESTABILIZACION.md).
 
+## Encabezado y progreso de proyecto
+
+- Encabezado compartido en vistas contextuales y rutas anteriores de proyecto. Iconos SVG con alternativa segura para valores no válidos; la marca utiliza el PNG existente de los iconos Tauri, empaquetado por Vite y conservando la relación de aspecto.
+- Progreso: categorías semánticas de columnas no archivadas, estado guardado como respaldo, exclusión de tareas archivadas/canceladas, y distinción entre falta de tareas, 0 % y finalización. El cálculo de la interfaz no presenta 100 % si una tarea válida sigue pendiente.
+- `npm run check`, `npm run test` (35 pruebas), `npm run build:web`, `python3 -m unittest discover -s tests -q` (39 pruebas): correctos. Las pruebas nuevas comprueban iconos, contraste, metadatos, aislamiento y casos de progreso.
+- Sin cambios Rust, esquema SQLite, permisos ni dependencias. Toolchain Rust no disponible; pendiente verificar la geometría real y la actualización del progreso al mover tareas en WKWebView de Monterey y WebView2 de Windows.
+
 ## Corrección de navegación Wiki y Arquitectura
 
 - La barra lateral apuntaba a `/wiki` y `/architecture` sin coincidencia de rutas: el comodín renderizaba Inicio. Se registran los alias, que redirigen al proyecto activo, y se conservan las rutas contextuales. Cambiar proyecto dentro de una vista contextual cambia también su ruta; sin proyecto se muestra una selección explícita.

@@ -155,18 +155,25 @@ export const dateNow = () => {
 
 export const text = (r: Row | undefined, k: string) => String(r?.[k] ?? '');
 
+// Rounding must never portray an unfinished project as 100% complete.
+export function completionPercent(done: number, total: number): number | null {
+  if (total <= 0) return null;
+  if (done >= total) return 100;
+  return Math.min(99, Math.round(done * 100 / total));
+}
+
 export function progress(tasks: Row[]) {
   const valid = tasks.filter((t) => t.status !== 'cancelled' && !t.archived_at);
   const done = valid.filter((t) => t.status === 'completed').length;
   return {
     total: valid.length,
     done,
-    percent: valid.length ? Math.round((done * 100) / valid.length) : null,
+    percent: completionPercent(done, valid.length),
   };
 }
 
 export function projectProgress(tasks: Row[], columns: Row[]) {
-  const colMap = new Map(columns.map((c) => [c.id, text(c, 'category')]));
+  const colMap = new Map(columns.filter((c) => !c.archived_at).map((c) => [c.id, text(c, 'category')]));
   const activeTasks = tasks.filter((t) => !t.archived_at);
   let pending = 0;
   let active = 0;
@@ -193,7 +200,7 @@ export function projectProgress(tasks: Row[], columns: Row[]) {
     active,
     done,
     cancelled,
-    percent: nonCancelled ? Math.round((done * 100) / nonCancelled) : null,
+    percent: completionPercent(done, nonCancelled),
   };
 }
 

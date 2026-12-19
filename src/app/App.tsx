@@ -24,7 +24,6 @@ import {
   errorText,
   text,
   translate,
-  projectProgress,
   type Data,
   type Row,
   type Table,
@@ -45,7 +44,8 @@ import {
   Tasks,
 } from '../features/product/Views';
 import { Automation, GitHub, Settings } from '../features/product/Settings';
-import { StatusBadge, suggestPrefix } from '../features/product/ui';
+import { ProjectIcon, suggestPrefix } from '../features/product/ui';
+import { ProjectHeader } from '../features/product/ProjectHeader';
 import { AnalysisRoute, analysisRoutes, analysisSidebarTarget } from './analysisRoutes';
 
 function accentTokens(hex: string) {
@@ -499,7 +499,8 @@ export function App() {
     { id: 'system', title: t('Sistema', 'System') },
   ];
 
-  const isProjectRoute = currentNav?.group === 'project';
+  const isProjectRoute = projectRouteActive || currentNav?.group === 'project';
+  const showProjectHeader = projectRouteActive || ['/project', '/tasks', '/boards', '/cycles', '/roadmap', '/documents'].includes(location.pathname);
 
   return (
     <Context.Provider value={context}>
@@ -650,11 +651,8 @@ export function App() {
                 <>
                   <ChevronRight size={14} className="breadcrumb-sep" aria-hidden="true" />
                   <span className="breadcrumb-project" title={text(project, 'name')}>
-                    <span
-                      className="color-dot"
-                      style={{ background: text(project, 'color'), marginRight: 0 }}
-                    />
-                    {project.name}
+                    <ProjectIcon icon={text(project, 'icon')} color={text(project, 'color')} size={12} />
+                    <span>{project.name}</span>
                   </span>
                 </>
               )}
@@ -786,22 +784,9 @@ export function App() {
           )}
 
           <main id="main-content">
+            {showProjectHeader && project && <ProjectHeader project={project} tasks={tasks} columns={data.project_columns} t={t} />}
             {projectRoute && project && (
               <>
-                <section className="project-context-heading">
-                  <div className="project-context-identity">
-                    <span className="project-context-icon" style={{ background: text(project, 'color') || 'var(--accent-soft)' }}>{text(project, 'icon') || '◈'}</span>
-                    <div>
-                      <h1>{text(project, 'name')}</h1>
-                      <p className="muted">{text(project, 'description')}</p>
-                      <small className="muted">{text(project, 'repository_url') || t('Sin repositorio vinculado', 'No repository linked')}{project.selected_branch ? ` · ${text(project, 'selected_branch')}` : ''}</small>
-                    </div>
-                  </div>
-                  <div className="project-context-progress">
-                    <StatusBadge value={text(project, 'status')} />
-                    <small>{projectProgress(tasks, data.project_columns.filter((column) => column.project_id === project.id && !column.archived_at)).percent ?? '—'}%</small>
-                  </div>
-                </section>
                 <nav className="project-context-tabs" aria-label={t('Secciones del proyecto', 'Project sections')}>
                   {([
                     ['overview', t('Resumen', 'Overview')],

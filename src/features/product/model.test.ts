@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dateNow, overdue, progress, translate, type Row } from './model';
+import { dateNow, overdue, progress, projectProgress, translate, type Row } from './model';
 import { splitMarkdown } from './MarkdownEditor';
 import { formatBytes, initials, suggestPrefix } from './ui';
 
@@ -19,6 +19,17 @@ describe('development metrics', () => {
         row('completed', { archived_at: '2025-01-01' }),
       ]),
     ).toEqual({ total: 2, done: 1, percent: 50 }));
+
+  it('does not round incomplete projects to 100 percent', () => {
+    const tasks = [...Array.from({ length: 199 }, (_, i) => row('completed', { id: String(i) })), row('pending')];
+    expect(progress(tasks).percent).toBe(99);
+    expect(projectProgress(tasks, []).percent).toBe(99);
+  });
+
+  it('uses the saved status for an archived column', () => {
+    const tasks = [row('pending', { column_id: 'archived' })];
+    expect(projectProgress(tasks, [{ id: 'archived', category: 'completed', archived_at: '2026-12-19' }]).percent).toBe(0);
+  });
 
   it('returns null with no tasks', () => expect(progress([]).percent).toBeNull());
 

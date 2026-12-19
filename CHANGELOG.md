@@ -2,6 +2,8 @@
 
 ## Cambios sin publicar
 
+- Encabezado de proyecto: icono vectorial con contraste según el color elegido y respaldo de carpeta, imagen Formyx PNG empaquetada sin recorte, identidad y metadatos adaptables, progreso visible por categorías del tablero y cantidad de tareas completadas. Distingue ausencia de tareas de 0 % y no redondea proyectos pendientes a 100 %. Resumen, ciclos y métricas usan las mismas categorías.
+
 - Colaboración: invitaciones privadas desde Formyx, fusión tridireccional por registro y campo, numeración de tareas concurrentes, historial Git por autor y cambios compartidos, Wiki y grafo de Arquitectura portables con consentimiento. Migración 010 con respaldo, formato compartido 2; requiere actualizar los clientes y permisos de GitHub App.
 
 - Wiki y Arquitectura: corregido el destino de la barra lateral, incluyendo las rutas antiguas y restauración de vistas. Una ruta desconocida ya no muestra el dashboard como si fuese otra sección.

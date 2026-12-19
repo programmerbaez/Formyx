@@ -129,14 +129,23 @@ export function ProjectIcon({
   color?: string | null;
   size?: number;
 }) {
-  const Icon = PROJECT_ICON_MAP[icon || 'folder'] ?? Folder;
+  const key = icon?.trim().toLowerCase() || 'folder';
+  const Icon = Object.prototype.hasOwnProperty.call(PROJECT_ICON_MAP, key)
+    ? PROJECT_ICON_MAP[key] : Folder;
+  const fill = color && /^#[0-9a-f]{6}$/i.test(color) ? color : undefined;
+  const luminance = fill ? [1, 3, 5].map((offset) => {
+    const channel = parseInt(fill.slice(offset, offset + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  }).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0) : null;
+  const badgeSize = size + (size >= 24 ? 24 : 10);
   return (
     <span
       className="project-icon-badge"
       style={{
-        background: color ? `${color}1f` : 'var(--accent-soft)',
-        color: color || 'var(--accent)',
-        borderColor: color ? `${color}45` : 'var(--accent-border)',
+        width: badgeSize,
+        height: badgeSize,
+        background: fill || 'var(--accent)',
+        color: luminance === null ? 'var(--accent-foreground)' : luminance > 0.179 ? '#101010' : '#ffffff',
       }}
       aria-hidden="true"
     >
