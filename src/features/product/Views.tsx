@@ -36,6 +36,7 @@ import {
 import { SafeMarkdown } from './MarkdownEditor';
 import { useProduct } from './context';
 import { commitPanelKeys, commitPanelWidth } from './commitPanelPreferences';
+import { workspaceActivity, type ActivityEvent, type ActivityKind } from './activity';
 import {
   api,
   dateNow,
@@ -122,9 +123,11 @@ export function Title({
   );
 }
 
-export function Progress({ rows }: { rows: Row[] }) {
+export function Progress({ rows, columns }: { rows: Row[]; columns?: Row[] }) {
   const c = useProduct();
-  const p = progress(rows);
+  const semantic = columns ? projectProgress(rows, columns) : undefined;
+  const p = semantic ? { ...semantic, total: semantic.nonCancelled } : progress(rows);
+  if (columns && !p.total) return <div className="progress-group"><small className="muted">{c.t('Sin tareas activas', 'No active tasks')}</small></div>;
   return (
     <div className="progress-group">
       <div className="spread">
@@ -294,7 +297,7 @@ export function Dashboard() {
     .slice(0, 7);
 
   return (
-    <section className="dashboard">
+    <section className="dashboard home-dashboard">
       <Title
         title={c.t('Centro de desarrollo', 'Development center')}
         description={
@@ -331,11 +334,11 @@ export function Dashboard() {
       </div>
 
       {nonCancelled.length > 0 && (
-        <div className="module" style={{ marginBottom: 22 }}>
+        <div className="module home-distribution">
           <div className="spread">
             <h2 style={{ margin: 0 }}>{c.t('Distribución del trabajo', 'Work distribution')}</h2>
             <small className="muted tabular">
-              {nonCancelled.length} {c.t('tareas activas', 'active tasks')}
+              {nonCancelled.length} {c.t('tareas no canceladas', 'non-cancelled tasks')}
             </small>
           </div>
           <div className="status-strip" role="img" aria-label={c.t('Distribución de estados', 'Status distribution')}>
@@ -373,84 +376,92 @@ export function Dashboard() {
         </div>
       )}
 
-      <div className="section-heading">
-        <h2>{c.t('Proyectos recientes', 'Recent projects')}</h2>
-        <button type="button" className="ghost-btn" onClick={() => navigate('/projects')}>
-          {c.t('Ver todos', 'View all')}
-          <ArrowRight size={14} />
-        </button>
-      </div>
-
-      <div className="module-grid">
-        {recentProjects.map((p) => (
-          <button
-            type="button"
-            className="project-card"
-            key={p.id}
-            onClick={() => void c.selectProject(p.id).then(() => navigate(`/projects/${p.id}/board`))}
-          >
-            <div className="spread">
-              <strong style={{ display: 'inline-flex', alignItems: 'center' }}>
-                <span className="color-dot" style={{ background: text(p, 'color') }} />
-                {p.name}
-              </strong>
-              <StatusBadge value={text(p, 'status')} />
-            </div>
-            <p className="muted">{p.description || p.prefix}</p>
-            <div className="tags" style={{ marginBottom: 4 }}>
-              <span className="prefix-pill">{p.prefix}</span>
-              {p.version && <span className="pill">v{p.version}</span>}
-              {p.target_date && (
-                <span className="pill tabular">
-                  <Calendar size={11} />
-                  {p.target_date}
-                </span>
-              )}
-            </div>
-            <Progress rows={all.filter((t) => t.project_id === p.id)} />
-          </button>
-        ))}
-      </div>
-
-      {!c.projects.length && (
-        <Empty
-          message={c.t('No hay proyectos todavía. Crea uno para comenzar a planificar.', 'No projects yet. Create one to start planning.')}
-          action={
-            c.workspace
-              ? { label: c.t('Crear primer proyecto', 'Create first project'), onClick: () => c.edit({ table: 'projects' }) }
-              : undefined
-          }
-        />
-      )}
-
-      <div className="two-col section-space">
-        <div className="module">
-          <div className="spread" style={{ marginBottom: 6 }}>
-            <h2 style={{ margin: 0 }}>{c.t('Próximos vencimientos', 'Upcoming deadlines')}</h2>
-            <button type="button" className="ghost-btn" onClick={() => navigate('/inbox')}>
-              {c.t('Bandeja', 'Inbox')}
-              <ArrowRight size={14} />
-            </button>
-          </div>
-          {upcomingDeadlines.map((t) => (
-            <div className="record-row" key={t.id}>
-              <Calendar size={15} className={overdue(t) ? 'danger' : 'muted'} aria-hidden="true" />
-              <button type="button" className="task-title" onClick={() => c.edit({ table: 'tasks', row: t })}>
-                <TaskTitle row={t} />
+      <div className="home-layout">
+        <div className="home-main">
+          <section aria-label={c.t('Proyectos recientes', 'Recent projects')}>
+            <div className="section-heading">
+              <h2>{c.t('Proyectos recientes', 'Recent projects')}</h2>
+              <button type="button" className="ghost-btn" onClick={() => navigate('/projects')}>
+                {c.t('Ver todos', 'View all')}
+                <ArrowRight size={14} />
               </button>
-              <StatusBadge value={text(t, 'status')} />
-              <small className={`tabular ${overdue(t) ? 'danger' : 'muted'}`}>{t.due_date}</small>
             </div>
-          ))}
-          {!upcomingDeadlines.length && (
-            <p className="muted">{c.t('Sin fechas límite próximas.', 'No upcoming deadlines.')}</p>
-          )}
+
+            <div className="home-project-grid">
+              {recentProjects.map((p) => (
+                <button
+                  type="button"
+                  className="project-card home-project-card"
+                  key={p.id}
+                  onClick={() => void c.selectProject(p.id).then(() => navigate(`/projects/${p.id}/board`))}
+                >
+                  <div className="spread">
+                    <strong style={{ display: 'inline-flex', alignItems: 'center' }}>
+                      <span className="color-dot" style={{ background: text(p, 'color') }} />
+                      {p.name}
+                    </strong>
+                    <StatusBadge value={text(p, 'status')} />
+                  </div>
+                  {p.description && p.description !== p.prefix && <p className="muted home-project-description" title={text(p, 'description')}>{p.description}</p>}
+                  <div className="tags">
+                    <span className="prefix-pill">{p.prefix}</span>
+                    {p.version && <span className="pill">v{p.version}</span>}
+                    {p.target_date && (
+                      <span className="pill tabular">
+                        <Calendar size={11} />
+                        {p.target_date}
+                      </span>
+                    )}
+                  </div>
+                  <Progress rows={all.filter((t) => t.project_id === p.id)} columns={c.data.project_columns.filter((column) => column.project_id === p.id && !column.archived_at)} />
+                </button>
+              ))}
+            </div>
+
+            {!recentProjects.length && (
+              <Empty
+                message={c.t('No hay proyectos todavía. Crea uno para comenzar a planificar.', 'No projects yet. Create one to start planning.')}
+                action={
+                  c.workspace
+                    ? { label: c.t('Crear primer proyecto', 'Create first project'), onClick: () => c.edit({ table: 'projects' }) }
+                    : undefined
+                }
+              />
+            )}
+
+          </section>
+
+          <section className="module home-deadlines">
+            <div className="spread" style={{ marginBottom: 6 }}>
+              <h2 style={{ margin: 0 }}>{c.t('Vencimientos', 'Deadlines')}</h2>
+              <button type="button" className="ghost-btn" onClick={() => navigate('/inbox')}>
+                {c.t('Bandeja', 'Inbox')}
+                <ArrowRight size={14} />
+              </button>
+            </div>
+            {upcomingDeadlines.map((t) => (
+              <div className="record-row" key={t.id}>
+                <Calendar size={15} className={overdue(t) ? 'danger' : 'muted'} aria-hidden="true" />
+                <button type="button" className="task-title" onClick={() => c.edit({ table: 'tasks', row: t })}>
+                  <TaskTitle row={t} />
+                </button>
+                <StatusBadge value={text(t, 'status')} />
+                <small className={`tabular ${overdue(t) ? 'danger' : 'muted'}`}>{t.due_date}</small>
+              </div>
+            ))}
+            {!upcomingDeadlines.length && (
+              <p className="home-empty-state"><CheckCircle2 size={17} aria-hidden="true" />{c.t('Sin fechas límite pendientes.', 'No pending deadlines.')}</p>
+            )}
+          </section>
         </div>
 
-        <div className="module">
-          <h2 style={{ marginBottom: 6 }}>{c.t('Actividad reciente', 'Recent activity')}</h2>
-          <Activity limit={7} />
-        </div>
+        <section className="module home-activity">
+          <div className="section-heading">
+            <h2>{c.t('Actividad reciente', 'Recent activity')}</h2>
+            <button type="button" className="ghost-btn" onClick={() => navigate('/inbox')}>{c.t('Ver historial', 'View history')} <ArrowRight size={13} /></button>
+          </div>
+          <Activity limit={8} />
+        </section>
       </div>
     </section>
   );
@@ -1489,25 +1500,115 @@ export function Tasks({ board = false }: { board?: boolean }) {
   );
 }
 
+const activityKinds: Record<ActivityKind, [string, string]> = {
+  workspaces: ['Espacio', 'Workspace'], projects: ['Proyecto', 'Project'],
+  project_columns: ['Columna', 'Column'], tasks: ['Tarea', 'Task'],
+  cycles: ['Ciclo', 'Cycle'], milestones: ['Hito', 'Milestone'],
+  documents: ['Documento', 'Document'], members: ['Miembro', 'Member'],
+  labels: ['Etiqueta', 'Label'], rules: ['Regla', 'Rule'],
+  commit: ['Commit de GitHub', 'GitHub commit'], unknown: ['Registro', 'Record'],
+};
+
+const activityActions: Record<string, [string, string]> = {
+  created: ['Creación', 'Created'], updated: ['Actualización', 'Updated'],
+  deleted: ['Eliminación', 'Deleted'], moved: ['Cambio de columna', 'Moved'],
+  automation: ['Automatización', 'Automation'], imported: ['Importación', 'Imported'],
+  synced: ['Sincronización', 'Synced'], completed: ['Completada', 'Completed'],
+  reopened: ['Reabierta', 'Reopened'], priority_changed: ['Cambio de prioridad', 'Priority changed'],
+  checklist_added: ['Elemento añadido', 'Checklist item added'],
+  checklist_removed: ['Elemento eliminado', 'Checklist item removed'],
+  checklist_toggled: ['Checklist actualizado', 'Checklist updated'],
+  commit_linked: ['Commit vinculado', 'Commit linked'], commit_unlinked: ['Commit desvinculado', 'Commit unlinked'],
+  commit: ['Commit de GitHub', 'GitHub commit'],
+};
+
+function ActivityIcon({ event }: { event: ActivityEvent }) {
+  const Icon = event.kind === 'commit' || event.action.startsWith('commit_') ? GitCommit :
+    event.action === 'deleted' ? Trash2 : event.action === 'created' ? Plus :
+    event.action === 'completed' ? CheckCircle2 : event.action === 'moved' ? ArrowRight :
+    event.kind === 'projects' ? FolderKanban : event.kind === 'documents' ? FileText :
+    event.kind === 'tasks' ? ListChecks : Pencil;
+  const tone = event.action === 'deleted' ? 'danger' : ['created', 'completed'].includes(event.action) ? 'success' :
+    event.source === 'github' || event.action.startsWith('commit_') ? 'info' : 'accent';
+  return <span aria-hidden="true" className={`activity-icon ${tone}`}><Icon size={15} /></span>;
+}
+
 export function Activity({ limit = 100 }: { limit?: number }) {
   const c = useProduct();
-  const rows = c.data.activity_logs
-    .filter((r) => r.workspace_id === c.workspace?.id)
-    .slice(0, limit);
+  const navigate = useNavigate();
+  const [filter, setFilter] = useState<'all' | 'local' | 'github'>('all');
+  const events = useMemo(() => workspaceActivity(c.data, c.workspace?.id), [c.data, c.workspace?.id]);
+  const filtered = events.filter((event) => filter === 'all' || event.source === filter);
+  const rows = filtered.slice(0, limit);
+  const locale = c.language === 'es' ? 'es' : 'en';
+  const dayFormat = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' });
+  const timeFormat = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' });
+  const today = dayFormat.format(new Date());
+  const yesterdayDate = new Date();
+  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+  const yesterday = dayFormat.format(yesterdayDate);
+
   return (
-    <>
-      {rows.map((r) => (
-        <div className="record-row" key={r.id}>
-          <CheckCircle2 size={15} style={{ color: 'var(--accent)' }} aria-hidden="true" />
-          <span style={{ fontWeight: 500 }}>{c.word(text(r, 'entity_type'))}</span>
-          <span className="pill">{c.word(text(r, 'action'))}</span>
-          <small className="muted tabular">{new Date(text(r, 'created_at')).toLocaleString()}</small>
-        </div>
-      ))}
-      {!rows.length && (
-        <p className="muted">{c.t('Sin actividad registrada.', 'No recorded activity.')}</p>
-      )}
-    </>
+    <div className="activity-feed">
+      <div className="activity-filter segmented" role="group" aria-label={c.t('Origen de actividad', 'Activity source')}>
+        {([
+          ['all', c.t('Todo', 'All')],
+          ['local', c.t('Local', 'Local')],
+          ['github', 'GitHub'],
+        ] as const).map(([value, label]) => (
+          <button key={value} type="button" className={filter === value ? 'active' : ''} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>
+        ))}
+      </div>
+      {rows.length ? (
+        <ol className="activity-list">
+          {rows.map((event, index) => {
+            const day = dayFormat.format(event.timestamp);
+            const previousDay = index > 0 ? dayFormat.format(rows[index - 1].timestamp) : '';
+            const label = c.t(...activityKinds[event.kind]);
+            const action = Object.prototype.hasOwnProperty.call(activityActions, event.action) ? c.t(...activityActions[event.action]) : c.t('Actividad', 'Activity');
+            const name = event.kind === 'commit' ? text(event.entity, 'message').split('\n')[0] : text(event.entity, 'title') || text(event.entity, 'name');
+            const title = name || c.t('Registro no disponible', 'Record unavailable');
+            const projectName = text(event.project, 'name');
+            const taskCode = event.kind === 'tasks' && event.entity && event.project && event.entity.number != null ?
+              `${event.project.prefix}-${String(event.entity.number).padStart(3, '0')}` : '';
+            const reference = event.kind === 'commit' ?
+              [projectName, text(event.entity, 'short_sha'), text(event.entity, 'branch'), text(event.entity, 'author_name') || text(event.entity, 'author_login')].filter(Boolean).join(' · ') :
+              [event.kind !== 'projects' ? projectName : '', taskCode || label, !event.entity ? event.entityId.slice(0, 8) : ''].filter(Boolean).join(' · ');
+            const projectAvailable = event.project && !event.project.archived_at && event.project.status !== 'archived';
+            const canOpen = !!(event.entity && projectAvailable && ['projects', 'tasks', 'commit'].includes(event.kind));
+            const open = () => {
+              if (!event.project || !event.entity || !canOpen) return;
+              const projectId = event.project.id;
+              const route = event.kind === 'commit' ? 'commits' : event.kind === 'tasks' ? 'board' : 'overview';
+              void c.selectProject(projectId).then(() => {
+                navigate(`/projects/${projectId}/${route}`);
+                if (event.kind === 'tasks') c.edit({ table: 'tasks', row: event.entity });
+              });
+            };
+            return (
+              <li key={event.id} className="activity-entry">
+                {day !== previousDay && <h3 className="activity-day">{day === today ? c.t('Hoy', 'Today') : day === yesterday ? c.t('Ayer', 'Yesterday') : day}</h3>}
+                <div className="activity-item">
+                  <ActivityIcon event={event} />
+                  <div className="activity-body">
+                    <div className="activity-action">
+                      <span>{action}{event.count > 1 && <span className="muted"> · {event.count} {c.t('cambios', 'changes')}</span>}</span>
+                      <time dateTime={new Date(event.timestamp).toISOString()} title={new Date(event.timestamp).toLocaleString(locale)}>{timeFormat.format(event.timestamp)}</time>
+                    </div>
+                    {canOpen ? (
+                      <button type="button" className="activity-title" title={title} disabled={c.busy} onClick={open}>{title}</button>
+                    ) : <strong className="activity-title static" title={title}>{title}</strong>}
+                    {reference && <small className="activity-reference">{reference}</small>}
+                    {event.detail && <p className="activity-detail" title={event.detail}>{event.detail}</p>}
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      ) : <p className="home-empty-state"><Clock size={16} aria-hidden="true" />{c.t('Sin actividad en esta vista.', 'No activity in this view.')}</p>}
+      {filtered.length > limit && <small className="muted activity-limit">{c.t('Mostrando', 'Showing')} {rows.length} {c.t('de', 'of')} {filtered.length}</small>}
+    </div>
   );
 }
 

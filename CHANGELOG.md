@@ -2,6 +2,9 @@
 
 ## Cambios sin publicar
 
+- Inicio: indicadores alineados y adaptables, tarjetas de proyectos con descripciones de hasta dos líneas y progreso por categorías semánticas, columnas de contenido que no igualan artificialmente su altura y vencimientos compactos.
+- Actividad reciente e historial de la bandeja: nombres de entidades, proyecto y clave de tareas, detalles del historial de tarjetas, commits cacheados (mensaje, SHA corto, rama y autor), fechas agrupadas y filtros Local/GitHub. Agrupa actualizaciones consecutivas del mismo proyecto y evita registros genéricos redundantes cuando existe detalle. Navegación contextual a proyectos, tareas y commits; sin migraciones ni nuevas dependencias.
+
 - Tablero Kanban: filtros compactos, encabezados alineados y menú de acciones por columna, selectores sin el acabado brillante nativo de Monterey, casillas planas y panel de commits que no ocupa espacio al cerrarse. Se conservan las acciones de columna, el arrastre y las alternativas de teclado.
 - Preferencias locales de commits: Rust acepta las claves de apertura y ancho por UUID de proyecto existente, valida booleanos y anchos enteros de 260 a 560 px. El panel usa un solo control de apertura; la caché puede consultarse sin volver a sincronizar. Sin cambios de esquema ni dependencias.
 

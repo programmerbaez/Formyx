@@ -2,6 +2,13 @@
 
 **Historial de verificaciones:** las cifras y limitaciones de este documento corresponden a revisiones anteriores. Para la evidencia de esta estabilización y los límites vigentes, consultar [ESTABILIZACION.md](ESTABILIZACION.md).
 
+## Mejora del inicio e historial de actividad
+
+- `npm run check`, `npm run test` (21 pruebas, incluidas 4 de normalización de actividad y una de renderizado del inicio), `npm run build:web` y `python3 tests/test_product_schema.py -v` (24 pruebas): correctos. Vite mantiene el aviso del tamaño del bundle principal.
+- El historial combina las filas ya presentes en la instantánea de SQLite; se aísla por espacio de trabajo, no requiere red ni cambia el esquema. Las actualizaciones consecutivas se agrupan solo en la presentación y los eventos detallados sustituyen registros genéricos correlacionados por tarea, tipo y proximidad temporal. Los commits se ordenan por su fecha remota registrada, no por la fecha de sincronización.
+- Los logs antiguos no conservan nombres históricos de entidades eliminadas ni los campos exactos cambiados; se indica que el registro no está disponible cuando no puede resolverse y no se inventan detalles. Las acciones de tareas que disponen de un resumen persistido muestran ese texto original.
+- No se ejecutó Rust (toolchain no disponible; sin cambios a Rust en esta revisión), ni la validación visual nativa en Monterey/Windows; la prueba de React verifica el contenido renderizado, no la geometría en WebView. Comprobar manualmente tarjetas con textos largos, diferentes anchos de ventana, cambio de tema, filtros y navegación desde el historial.
+
 ## Corrección de tablero y panel de commits
 
 - `npm run check`, `npm run test` (16 pruebas), `npm run build:web` y `python3 tests/test_product_schema.py -v` (24 pruebas): correctos en este entorno; permanece el aviso de tamaño del bundle.
