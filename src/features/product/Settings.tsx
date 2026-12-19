@@ -1,3 +1,4 @@
+import { TeamInvitations } from './TeamInvitations';
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
@@ -772,6 +773,7 @@ export function GitHub({
         </p>
       </div>
 
+      {login && <TeamInvitations key={login} />}
       {login && (
         <div className="module section-space">
           <div className="spread">

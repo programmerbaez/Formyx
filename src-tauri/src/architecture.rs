@@ -344,3 +344,51 @@ mod tests {
         );
     }
 }
+
+// Portable, project-independent graph tied to one Wiki generation.
+pub(crate) fn export_shared(c: &rusqlite::Connection, project: &str, revision: &str, generation: i64) -> AppResult<Option<serde_json::Value>> {
+    let payload:Option<String>=c.query_row("SELECT json_payload FROM architecture_generations WHERE project_id=?1 AND revision=?2 AND engine=?3",
+        rusqlite::params![project,format!("{revision}:generation:{generation}"),ENGINE],|r|r.get(0)).optional()?;
+    let Some(payload)=payload else{return Ok(None)};
+    let mut graph:Graph=serde_json::from_str(&payload).map_err(|_|AppError::new("architecture","Grafo inválido"))?;
+    graph.project="project".into();graph.revision=revision.into();graph.wiki_generation=0;
+    for node in &mut graph.nodes {if node.id=="project"{node.label="project".into();}}
+    Ok(Some(serde_json::to_value(graph).map_err(|_|AppError::new("architecture","Grafo inválido"))?))
+}
+pub(crate) fn import_shared(c:&rusqlite::Connection,project:&str,revision:&str,generation:i64,payload:&serde_json::Value)->AppResult<()> {
+    let mut graph:Graph=serde_json::from_value(payload.clone()).map_err(|_|AppError::new("architecture","Grafo compartido inválido"))?;
+    if graph.engine!=ENGINE || graph.revision!=revision || graph.project!="project" || graph.wiki_generation!=0 || graph.nodes.len()>10000 || graph.edges.len()>20000 {
+        return Err(AppError::new("architecture","Grafo compartido incompatible"));
+    }
+    let ids:BTreeSet<&str>=graph.nodes.iter().map(|n|n.id.as_str()).collect();
+    let valid_kinds=["project","directory","file","language","symbol"];
+    let valid_relations=["directory-in-project","file-in-directory","language-of-file","symbol-in-file"];
+    if ids.len()!=graph.nodes.len() || !ids.contains("project") ||
+        graph.nodes.iter().any(|n|!valid_kinds.contains(&n.kind.as_str()) || n.id.len()>4096 || n.label.len()>4096) ||
+        graph.edges.iter().any(|e|!ids.contains(e.from.as_str()) || !ids.contains(e.to.as_str()) || !valid_relations.contains(&e.relation.as_str()) || !e.confidence.is_finite() || !(0.0..=1.0).contains(&e.confidence)) {
+        return Err(AppError::new("architecture","Relaciones del grafo compartido inválidas"));
+    }
+    graph.project=project.into();graph.wiki_generation=generation;graph.revision=format!("{revision}:generation:{generation}");
+    for node in &mut graph.nodes {if node.id=="project"{node.label=project.into();}}
+    let mermaid=render_mermaid(&graph);
+    let payload=serde_json::to_string(&graph).map_err(|_|AppError::new("architecture","Grafo inválido"))?;
+    c.execute("INSERT INTO architecture_generations(project_id,revision,engine,json_payload,mermaid) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(project_id,revision,engine) DO UPDATE SET json_payload=excluded.json_payload,mermaid=excluded.mermaid",
+        rusqlite::params![project,graph.revision,ENGINE,payload,mermaid])?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod shared_tests{
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn shared_graph_remaps_project_and_generation(){
+        let c=rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch("CREATE TABLE architecture_generations(project_id TEXT,revision TEXT,engine TEXT,json_payload TEXT,mermaid TEXT,PRIMARY KEY(project_id,revision,engine));").unwrap();
+        let portable=json!({"project":"project","revision":"rev","wiki_generation":0,"engine":"static-tree-v2","providers":[],"nodes":[{"id":"project","label":"project","kind":"project"}],"edges":[],"unavailable_relations":[]});
+        import_shared(&c,"local-project","rev",42,&portable).unwrap();
+        let actual=export_shared(&c,"local-project","rev",42).unwrap().unwrap();
+        assert_eq!(actual,portable);
+        assert!(import_shared(&c,"local-project","different",42,&portable).is_err());
+    }
+}

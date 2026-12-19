@@ -2,6 +2,8 @@
 
 ## Cambios sin publicar
 
+- Colaboración: invitaciones privadas desde Formyx, fusión tridireccional por registro y campo, numeración de tareas concurrentes, historial Git por autor y cambios compartidos, Wiki y grafo de Arquitectura portables con consentimiento. Migración 010 con respaldo, formato compartido 2; requiere actualizar los clientes y permisos de GitHub App.
+
 - Wiki y Arquitectura: corregido el destino de la barra lateral, incluyendo las rutas antiguas y restauración de vistas. Una ruta desconocida ya no muestra el dashboard como si fuese otra sección.
 - Wiki: origen local/GitHub identificado, índice y referencias archivo/línea navegables sin alterar el hash de Tauri, inspector de símbolos y acceso a Arquitectura. Arquitectura: vista local diferenciada con prerrequisito Wiki explícito, grafo con dimensiones calculadas y contenedores primero, detalle de relaciones/evidencia y GitDiagram separado como proveedor opcional. Sin cambios de esquema, permisos ni dependencias.
 

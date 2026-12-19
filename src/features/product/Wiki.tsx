@@ -67,6 +67,12 @@ export function Wiki() {
     return () => { sequence.current++; };
   }, [refresh]);
 
+  useEffect(() => {
+    const received = () => void refresh();
+    window.addEventListener('formyx:team-sync', received);
+    return () => window.removeEventListener('formyx:team-sync', received);
+  }, [refresh]);
+
   const analyzing = state?.status === 'running' || state?.status === 'analyzing';
   useEffect(() => {
     if (!projectId || !analyzing) return;

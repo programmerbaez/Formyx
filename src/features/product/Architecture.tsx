@@ -91,6 +91,11 @@ export function Architecture() {
     void load();
     return () => { sequence.current++; };
   }, [load]);
+  useEffect(() => {
+    const received = () => void load();
+    window.addEventListener('formyx:team-sync', received);
+    return () => window.removeEventListener('formyx:team-sync', received);
+  }, [load]);
   const graph = result?.graph;
   const nodes = useMemo(() => (graph?.nodes ?? []).filter((n) =>
     (kind === 'all' || n.kind === kind) && `${n.kind === 'project' ? project?.name : n.label} ${n.id}`.toLowerCase().includes(query.toLowerCase())), [graph, kind, query, project?.name]);

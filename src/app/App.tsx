@@ -222,7 +222,7 @@ export function App() {
       running = true;
       try {
         const changed = await api<number>('team_sync_all');
-        if (changed) await refresh();
+        if (changed) { await refresh(); window.dispatchEvent(new Event('formyx:team-sync')); }
       } catch { /* local data remains available; project status records errors */ }
       finally { running = false; }
     };
