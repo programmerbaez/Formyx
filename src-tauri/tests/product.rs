@@ -40,3 +40,66 @@ fn commit_panel_preferences_are_scoped_validated_and_persisted() {
     assert_eq!(saved["settings"][width.as_str()], "260");
     assert_eq!(saved["settings"][other_open.as_str()], "false");
 }
+
+#[test]
+fn checklist_is_atomic_scoped_and_preserves_criteria_in_copies() {
+    use product::{ChecklistChange, ChecklistEntry};
+    let dir = Test::new();
+    let db = dir.db();
+    let (w, p) = setup(&db);
+    let input = ChecklistChange {
+        before: vec![],
+        after: vec![
+            ChecklistEntry { id: None, title: "Implementar".into(), completed: true, item_type: "item".into() },
+            ChecklistEntry { id: None, title: "Pruebas aprobadas".into(), completed: false, item_type: "criterion".into() },
+        ],
+    };
+    let task = product::save_with_checklist(&db, "tasks", None, Some(p.clone()), json!({"title":"Build"}), None, Some(input)).unwrap();
+    let snapshot = product::snapshot(&db).unwrap();
+    let saved = snapshot["task_checklist_items"].as_array().unwrap();
+    assert_eq!(saved.len(), 2);
+    assert_eq!(saved[0]["completed"], 1);
+    assert_eq!(saved[1]["item_type"], "criterion");
+    let before: Vec<ChecklistEntry> = saved.iter().map(|row| ChecklistEntry {
+        id: Some(row["id"].as_str().unwrap().into()),
+        title: row["title"].as_str().unwrap().into(),
+        completed: row["completed"] == 1,
+        item_type: row["item_type"].as_str().unwrap().into(),
+    }).collect();
+    let mut after = before.clone();
+    after[1].completed = true;
+    let bad_scope = product::save_with_checklist(&db, "tasks", Some(task.clone()), Some(w.clone()), json!({"title":"Bad scope"}), None,
+        Some(ChecklistChange {before: before.clone(), after: after.clone()}));
+    assert!(bad_scope.is_err());
+    product::save_with_checklist(&db, "tasks", Some(task.clone()), Some(p.clone()), json!({"title":"Build"}), None,
+        Some(ChecklistChange {before: before.clone(), after: after.clone()})).unwrap();
+    // A stale editor must not undo the newly completed criterion or modify the task title.
+    assert!(product::save_with_checklist(&db, "tasks", Some(task.clone()), Some(p.clone()), json!({"title":"Stale title"}), None,
+        Some(ChecklistChange {before: before.clone(), after: before.clone()})).is_err());
+    let snapshot = product::snapshot(&db).unwrap();
+    assert_eq!(snapshot["tasks"][0]["title"], "Build");
+    assert_eq!(snapshot["task_checklist_items"][1]["completed"], 1);
+
+    // A malformed new item rolls back the task creation and its allocated sequence.
+    assert!(product::save_with_checklist(&db, "tasks", None, Some(p.clone()), json!({"title":"Invalid"}), None,
+        Some(ChecklistChange {before: vec![], after: vec![ChecklistEntry {id: None,title:"Wrong".into(),completed:false,item_type:"unknown".into()}]})).is_err());
+    assert_eq!(product::snapshot(&db).unwrap()["tasks"].as_array().unwrap().len(), 1);
+
+    // Copy and workspace exchange retain the classification and completion.
+    let copy = product::duplicate_project(&db, &p).unwrap();
+    let snapshot = product::snapshot(&db).unwrap();
+    assert!(snapshot["task_checklist_items"].as_array().unwrap().iter().any(|r| r["project_id"]==copy && r["item_type"]=="criterion" && r["completed"]==1));
+    let file = product::export_workspace(&db, &w).unwrap();
+    let content = std::fs::read_to_string(file).unwrap();
+    product::import_workspace(&db, &content).unwrap();
+    let snapshot = product::snapshot(&db).unwrap();
+    assert_eq!(snapshot["task_checklist_items"].as_array().unwrap().iter().filter(|r|r["item_type"]=="criterion").count(),4);
+    // Deleting a single entry leaves the other intact and records activity.
+    let mut remaining = after.clone();
+    remaining.remove(0);
+    product::save_with_checklist(&db, "tasks", Some(task.clone()), Some(p.clone()), json!({"title":"Build"}), None,
+        Some(ChecklistChange {before: after, after: remaining})).unwrap();
+    let snapshot = product::snapshot(&db).unwrap();
+    assert_eq!(snapshot["task_checklist_items"].as_array().unwrap().iter().filter(|r| r["task_id"]==task).count(),1);
+    assert!(snapshot["task_activity"].as_array().unwrap().iter().any(|r| r["task_id"]==task && r["event_type"]=="checklist_removed"));
+}

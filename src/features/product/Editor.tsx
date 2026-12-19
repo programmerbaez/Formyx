@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ExternalLink, Link2, Unlink, X } from 'lucide-react';
 import { MarkdownEditor } from './MarkdownEditor';
+import { TaskChecklistEditor } from './TaskChecklist';
+import { checklistForTask, checklistChange, type ChecklistDraft } from './checklistModel';
 import { useProduct, type Editor as Spec } from './context';
 import {
   PROJECT_TEMPLATES,
@@ -407,6 +409,10 @@ function StandardEntityModal({ spec, close }: { spec: Spec; close: () => void })
     }
     return initial;
   });
+  const [checklistBefore] = useState(() => table === 'tasks' ? checklistForTask(row, c.data.task_checklist_items) : []);
+  const [checklistDraft, setChecklistDraft] = useState<ChecklistDraft[]>(() =>
+    checklistBefore.map((entry) => ({ ...entry, clientKey: entry.id! })),
+  );
   const [chosen, setChosen] = useState<string[]>(() =>
     c.data.task_labels.filter((l) => l.task_id === row?.id).map((l) => text(l, 'label_id')),
   );
@@ -494,6 +500,7 @@ function StandardEntityModal({ spec, close }: { spec: Spec; close: () => void })
         scope: scope ?? null,
         values: payload,
         labels: table === 'tasks' ? chosen : null,
+        checklist: table === 'tasks' ? checklistChange(checklistBefore, checklistDraft) : null,
       });
       await c.refresh();
       close();
@@ -615,6 +622,11 @@ function StandardEntityModal({ spec, close }: { spec: Spec; close: () => void })
               );
             })}
           </div>
+
+          {table === 'tasks' && (
+            <TaskChecklistEditor entries={checklistDraft} disabled={saving || c.busy} t={c.t}
+              onChange={(entries) => { setDirty(true); setChecklistDraft(entries); }} />
+          )}
 
           {table === 'tasks' && (
             <fieldset className="label-picker">

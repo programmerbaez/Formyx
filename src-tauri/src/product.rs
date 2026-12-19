@@ -10,6 +10,8 @@ use rusqlite::{
     Connection, OptionalExtension, TransactionBehavior,
 };
 use serde_json::{json, Map, Value};
+use serde::Deserialize;
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
@@ -92,7 +94,7 @@ fn fields(table: &str) -> AppResult<&'static [&'static str]> {
         "documents" => &["title", "body", "parent_id"],
         "members" => &["name", "role"],
         "rules" => &["name", "trigger_status", "action_priority", "enabled"],
-        "task_checklist_items" => &["title", "completed", "position"],
+        "task_checklist_items" => &["title", "completed", "position", "item_type"],
         _ => return Err(invalid("Entidad no editable.")),
     })
 }
@@ -206,6 +208,9 @@ fn sql_value(key: &str, value: &Value) -> AppResult<Sql> {
         && !["pending", "active", "completed", "cancelled", "custom"].contains(&s)
     {
         return Err(invalid("Categoría de columna inválida."));
+    }
+    if key == "item_type" && !["item", "criterion"].contains(&s) {
+        return Err(invalid("Tipo de elemento inválido."));
     }
     let max = if key == "body" {
         500_000
@@ -444,7 +449,7 @@ pub fn snapshot(db: &Database) -> AppResult<Value> {
                 "activity_logs" => " ORDER BY created_at DESC LIMIT 500",
                 "tasks" => " ORDER BY position, number",
                 "project_columns" => " ORDER BY position, created_at",
-                "task_checklist_items" => " ORDER BY position, created_at",
+                "task_checklist_items" => " ORDER BY position, created_at, id",
                 "task_activity" => " ORDER BY created_at ASC",
                 "github_commits" => " ORDER BY committed_at DESC, created_at DESC LIMIT 1000",
                 _ => "",
@@ -484,6 +489,35 @@ pub fn save_with_labels(
     values: Value,
     labels: Option<Vec<String>>,
 ) -> AppResult<String> {
+    save_with_checklist(db, table, id, scope, values, labels, None)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ChecklistEntry {
+    pub id: Option<String>,
+    pub title: String,
+    pub completed: bool,
+    pub item_type: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ChecklistChange {
+    pub before: Vec<ChecklistEntry>,
+    pub after: Vec<ChecklistEntry>,
+}
+
+pub fn save_with_checklist(
+    db: &Database,
+    table: &str,
+    id: Option<String>,
+    scope: Option<String>,
+    values: Value,
+    labels: Option<Vec<String>>,
+    checklist: Option<ChecklistChange>,
+) -> AppResult<String> {
+    if checklist.is_some() && table != "tasks" {
+        return Err(invalid("Los ítems solo corresponden a tareas."));
+    }
     if labels.is_some() && table != "tasks" {
         return Err(invalid("Las etiquetas solo corresponden a tareas."));
     }
@@ -799,6 +833,13 @@ pub fn save_with_labels(
             if let Some(labels) = labels {
                 write_labels(&tx, &id, labels)?;
             }
+            if let Some(change) = checklist {
+                if scope.as_deref() != Some(project.as_str()) {
+                    return Err(invalid("La tarea no pertenece al proyecto seleccionado."));
+                }
+                active_parent(&tx, "projects", &project)?;
+                write_checklist(&tx, &id, &project, change)?;
+            }
             apply_rules(&tx, &id, old_status)?;
         }
 
@@ -1021,7 +1062,7 @@ pub fn duplicate_project(db: &Database, id: &str) -> AppResult<String> {
                 next_num += 1;
 
                 let mut cl_stmt = tx.prepare(
-                    "SELECT title,completed,position FROM task_checklist_items WHERE task_id=?1 ORDER BY position",
+                    "SELECT title,completed,position,item_type FROM task_checklist_items WHERE task_id=?1 ORDER BY position,created_at,id",
                 )?;
                 let cl_items = cl_stmt
                     .query_map([&old_tid], |r| {
@@ -1029,13 +1070,14 @@ pub fn duplicate_project(db: &Database, id: &str) -> AppResult<String> {
                             r.get::<_, String>(0)?,
                             r.get::<_, i64>(1)?,
                             r.get::<_, i64>(2)?,
+                            r.get::<_, String>(3)?,
                         ))
                     })?
                     .collect::<Result<Vec<_>, _>>()?;
-                for (ctitle, ccomp, cpos) in cl_items {
+                for (ctitle, ccomp, cpos, item_type) in cl_items {
                     tx.execute(
-                        "INSERT INTO task_checklist_items(id,task_id,project_id,title,completed,position) VALUES (?1,?2,?3,?4,?5,?6)",
-                        params![domain::new_id(), ntid, new_id, ctitle, ccomp, cpos],
+                        "INSERT INTO task_checklist_items(id,task_id,project_id,title,completed,position,item_type) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+                        params![domain::new_id(), ntid, new_id, ctitle, ccomp, cpos, item_type],
                     )?;
                 }
 
@@ -1444,6 +1486,72 @@ pub fn move_task(
         tx.commit()?;
         Ok(())
     })
+}
+
+// The editor sends a before/after snapshot only when the checklist changed.
+// Refuse stale edits so a background team sync cannot be silently overwritten.
+fn write_checklist(
+    conn: &Connection,
+    task: &str,
+    project: &str,
+    change: ChecklistChange,
+) -> AppResult<()> {
+    let current = {
+        let mut stmt = conn.prepare(
+            "SELECT id,title,completed,item_type FROM task_checklist_items WHERE task_id=?1 AND project_id=?2 ORDER BY position,created_at,id",
+        )?;
+        let rows = stmt.query_map(params![task, project], |r| {
+            Ok(ChecklistEntry { id: Some(r.get(0)?), title: r.get(1)?, completed: r.get::<_, i64>(2)? == 1, item_type: r.get(3)? })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    if current != change.before {
+        return Err(invalid("Los ítems cambiaron desde que abriste la tarea. Cierra y vuelve a abrir para revisar los cambios."));
+    }
+    if change.after.len() > 1000 {
+        return Err(invalid("Se permiten como máximo 1000 ítems y criterios por tarea."));
+    }
+    let mut seen = HashSet::new();
+    let mut after = change.after;
+    for entry in &mut after {
+        entry.title = domain::required(&entry.title, 240)?.to_owned();
+        if !["item", "criterion"].contains(&entry.item_type.as_str()) {
+            return Err(invalid("Tipo de elemento inválido."));
+        }
+        if let Some(id) = &entry.id {
+            domain::id(id)?;
+            if !seen.insert(id.clone()) || !current.iter().any(|r| r.id.as_ref() == Some(id)) {
+                return Err(invalid("Elemento duplicado o de otra tarea."));
+            }
+        }
+    }
+    for old in &current {
+        let id = old.id.as_deref().ok_or_else(missing)?;
+        if !seen.contains(id) {
+            conn.execute("DELETE FROM task_checklist_items WHERE id=?1 AND task_id=?2 AND project_id=?3", params![id,task,project])?;
+            log_task_activity(conn,task,project,"checklist_removed",&format!("Elemento eliminado: {}",old.title),json!({"item_type":old.item_type}))?;
+        }
+    }
+    for (index, entry) in after.iter().enumerate() {
+        let position = index as i64;
+        let completed = if entry.completed { 1_i64 } else { 0_i64 };
+        if let Some(id) = &entry.id {
+            let old = current.iter().find(|r|r.id.as_ref()==Some(id)).ok_or_else(missing)?;
+            if old != entry {
+                conn.execute("UPDATE task_checklist_items SET title=?2,completed=?3,item_type=?4,position=?5 WHERE id=?1 AND task_id=?6 AND project_id=?7",
+                    params![id,entry.title,completed,entry.item_type,position,task,project])?;
+                let event = if old.completed != entry.completed { "checklist_toggled" } else { "checklist_updated" };
+                log_task_activity(conn,task,project,event,&format!("{}: {}",if entry.completed {"Elemento completado"} else {"Elemento pendiente"},entry.title),json!({"item_type":entry.item_type,"completed":entry.completed}))?;
+            } else {
+                conn.execute("UPDATE task_checklist_items SET position=?2 WHERE id=?1 AND task_id=?3 AND project_id=?4 AND position!=?2",params![id,position,task,project])?;
+            }
+        } else {
+            conn.execute("INSERT INTO task_checklist_items(id,task_id,project_id,title,completed,position,item_type) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+                params![domain::new_id(),task,project,entry.title,completed,position,entry.item_type])?;
+            log_task_activity(conn,task,project,"checklist_added",&format!("Elemento añadido: {}",entry.title),json!({"item_type":entry.item_type,"completed":entry.completed}))?;
+        }
+    }
+    Ok(())
 }
 
 pub fn save_checklist_item(
@@ -1936,7 +2044,7 @@ pub fn export_workspace(db: &Database, id: &str) -> AppResult<String> {
             };
             data.insert(table.to_string(), json!(rows(c, &query, &[&id])?));
         }
-        Ok(json!({"format":"devflow-workspace","version":1,"data":data}))
+        Ok(json!({"format":"devflow-workspace","version":2,"data":data}))
     })?;
     let bytes = serde_json::to_vec_pretty(&bundle)
         .map_err(|_| invalid("No se pudo preparar el paquete."))?;
@@ -2090,7 +2198,7 @@ pub fn import_workspace(db: &Database, content: &str) -> AppResult<String> {
     }
     let package: Value = serde_json::from_str(content)
         .map_err(|_| invalid("El archivo no contiene JSON válido."))?;
-    if package["format"] != "devflow-workspace" || package["version"].as_i64() != Some(1) {
+    if package["format"] != "devflow-workspace" || !matches!(package["version"].as_i64(), Some(1 | 2)) {
         return Err(invalid("Formato o versión de paquete desconocido."));
     }
     let data = package["data"]

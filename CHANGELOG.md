@@ -2,6 +2,8 @@
 
 ## Cambios sin publicar
 
+- Tareas: listas independientes de ítems de trabajo y criterios de aceptación, edición en creación o modificación de tarea, progreso combinado en editor, lista y Kanban. Guardado atómico, detección de cambios concurrentes, historial, copias y exportación. Migración 011 con respaldo, formato colaborativo 3 y paquete de espacio 2 (lectura de anteriores conservada). No mueve tarjetas automáticamente.
+
 - Identidad visual: adaptación de la hormiga violeta en un cuadrado con esquinas redondeadas con margen transparente, regeneración de PNG, ICNS, ICO y favicon desde una fuente de 1024 px; marca interna sin fondo adicional y README actualizado. Original conservado.
 
 - Encabezado de proyecto: icono vectorial con contraste según el color elegido y respaldo de carpeta, imagen Formyx PNG empaquetada sin recorte, identidad y metadatos adaptables, progreso visible por categorías del tablero y cantidad de tareas completadas. Distingue ausencia de tareas de 0 % y no redondea proyectos pendientes a 100 %. Resumen, ciclos y métricas usan las mismas categorías.

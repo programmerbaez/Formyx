@@ -17,7 +17,7 @@ Para conservar la instalación lógica y los datos existentes, se mantienen el i
 ## Características implementadas en el código
 
 - Asistente inicial sin cuenta ni conexión obligatoria. Espacios de trabajo aislados, proyectos, archivo/restauración y responsables locales.
-- Gestión de incidencias: secuencias por proyecto, tipos, prioridades, estimaciones, fechas, etiquetas, responsables, ciclos y hitos.
+- Gestión de incidencias: secuencias por proyecto, tipos, prioridades, estimaciones, fechas, etiquetas, responsables, ciclos y hitos. Cada tarea admite ítems de trabajo y criterios de aceptación marcables, con progreso visible en lista y tablero.
 - Tablero Kanban con arrastrar y soltar, orden persistente, alternativa mediante selectores de estado y filtros.
 - Tableros por proyecto con columnas personalizables, categorías semánticas y migración de datos no destructiva con respaldo previo.
 - Espacio contextual por proyecto (resumen, tablero, commits, ciclos, roadmap, documentos, Wiki estática y configuración); el panel de commits del tablero permite buscar, filtrar, sincronizar, redimensionar y vincular commits desde la caché local. La Wiki analiza carpetas elegidas o repositorios GitHub vinculados con SHA fijado, guarda generaciones por proyecto y exporta Markdown; su análisis es heurístico y sus limitaciones se informan en `docs/VERIFICACION.md`.

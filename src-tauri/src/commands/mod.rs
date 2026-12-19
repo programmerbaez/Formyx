@@ -24,8 +24,9 @@ pub fn save_entity(
     scope: Option<String>,
     values: Value,
     labels: Option<Vec<String>>,
+    checklist: Option<product::ChecklistChange>,
 ) -> AppResult<String> {
-    product::save_with_labels(db.inner(), &table, id, scope, values, labels)
+    product::save_with_checklist(db.inner(), &table, id, scope, values, labels, checklist)
 }
 
 #[tauri::command]

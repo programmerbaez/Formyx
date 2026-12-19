@@ -55,7 +55,7 @@ export const emptyData = (): Data => ({
 });
 
 export const api = <T>(command: string, args: Record<string, unknown> = {}) =>
-  invoke<T>(command, command === 'save_entity' ? { labels: null, ...args } : args);
+  invoke<T>(command, command === 'save_entity' ? { labels: null, checklist: null, ...args } : args);
 
 export const statuses = [
   'backlog',

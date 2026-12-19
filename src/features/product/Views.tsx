@@ -34,6 +34,8 @@ import {
   X,
 } from 'lucide-react';
 import { TeamSync } from './TeamSync';
+import { TaskChecklistProgress } from './TaskChecklist';
+import { checklistForTask } from './checklistModel';
 import { SafeMarkdown } from './MarkdownEditor';
 import { useProduct } from './context';
 import { commitPanelKeys, commitPanelWidth } from './commitPanelPreferences';
@@ -1082,6 +1084,18 @@ export function Tasks({ board = false }: { board?: boolean }) {
       c.data.task_labels.some((x) => x.task_id === t.id && x.label_id === l.id),
     );
 
+  const checklistByTask = useMemo(() => {
+    const grouped = new Map<string, Row[]>();
+    for (const item of c.data.task_checklist_items) {
+      if (item.project_id !== projectId || typeof item.task_id !== 'string') continue;
+      const rows = grouped.get(item.task_id) ?? [];
+      rows.push(item);
+      grouped.set(item.task_id, rows);
+    }
+    return grouped;
+  }, [c.data.task_checklist_items, projectId]);
+  const taskChecklist = (task: Row) => checklistForTask(task, checklistByTask.get(task.id) ?? []);
+
   const renderTaskRow = (t: Row) => {
     const assignee = t.assignee_id ? memberById.get(text(t, 'assignee_id')) : undefined;
                   return (
@@ -1089,6 +1103,7 @@ export function Tasks({ board = false }: { board?: boolean }) {
         <button type="button" className="task-title" onClick={() => c.edit({ table: 'tasks', row: t })}>
           <TaskTitle row={t} />
         </button>
+        <TaskChecklistProgress entries={taskChecklist(t)} t={c.t} compact />
         <div className="tags">
           {labelsFor(t).map((l) => (
             <span className="pill" key={l.id}>
@@ -1407,6 +1422,7 @@ export function Tasks({ board = false }: { board?: boolean }) {
                           >
                             <strong>{t.title}</strong>
                           </button>
+                          <TaskChecklistProgress entries={taskChecklist(t)} t={c.t} compact />
                           <select
                             aria-label={`${c.t('Mover tarjeta de columna', 'Move card to column')}: ${t.title}`}
                             value={text(t, 'column_id')}
@@ -1520,6 +1536,7 @@ const activityActions: Record<string, [string, string]> = {
   checklist_added: ['Elemento añadido', 'Checklist item added'],
   checklist_removed: ['Elemento eliminado', 'Checklist item removed'],
   checklist_toggled: ['Checklist actualizado', 'Checklist updated'],
+  checklist_updated: ['Elemento actualizado', 'Checklist item updated'],
   commit_linked: ['Commit vinculado', 'Commit linked'], commit_unlinked: ['Commit desvinculado', 'Commit unlinked'],
   commit: ['Commit de GitHub', 'GitHub commit'],
 };

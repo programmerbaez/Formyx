@@ -2,6 +2,13 @@
 
 **Historial de verificaciones:** las cifras y limitaciones de este documento corresponden a revisiones anteriores. Para la evidencia de esta estabilización y los límites vigentes, consultar [ESTABILIZACION.md](ESTABILIZACION.md).
 
+## Ítems de trabajo y criterios de aceptación
+
+- La migración 011 añade únicamente la clasificación al checklist existente; los datos previos conservan ID, título, estado y posición, y se respaldan antes de migrar una base existente. El editor persiste la tarea, etiquetas e ítems en una transacción. Un cambio concurrente del checklist impide guardar el borrador obsoleto. Las tareas sin elementos no muestran un porcentaje ficticio.
+- El porcentaje es elementos marcados / total de ambos grupos, con igual peso y 100 % solo si todos están marcados. No modifica la columna Kanban ni la métrica de tareas finalizadas de proyecto.
+- Las copias de proyecto, exportación de espacios (formato 2, admite importar formato 1) y sincronización privada (formato 3, lectura compatible con 1/2) conservan la clasificación y los estados. El historial local registra altas, modificaciones y bajas; el historial compartido utiliza las diferencias de los registros. Todos los colaboradores deben actualizarse antes de sincronizar.
+- Verificaciones: TypeScript/ESLint, 40 pruebas Vitest (incluido el control de colisiones de rutas entre mayúsculas y minúsculas) y 42 pruebas SQLite/Python; build web correcta. Se añaden pruebas Rust para guardar, rechazar ediciones obsoletas, conservar datos al copiar/exportar y normalizar formatos compartidos, pero Cargo no está disponible en este entorno. Pendientes compilación y ejecución nativas y prueba real de sincronización con GitHub.
+
 ## Icono de Formyx con esquinas redondeadas
 
 - Se verificaron los tamaños PNG, las diez representaciones ICNS (16–1024 px), seis tamaños ICO (16–256 px), transparencia exterior, centrado e igualdad del favicon con el PNG de 32 px.

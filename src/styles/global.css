@@ -3184,3 +3184,46 @@ button.home-project-card {
   font-size: 14px;
   font-weight: 650;
 }
+
+/* Task checklist: shared progress in the editor, compact list and Kanban cards. */
+.task-checklist-editor {
+  margin-top: 20px;
+  padding: 14px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius-md);
+  background: var(--panel-subtle);
+  display: grid;
+  gap: 12px;
+}
+.task-checklist-editor .section-heading { margin: 0; }
+.task-checklist-editor .section-heading h3,
+.task-checklist-editor > p { margin: 0; }
+.task-checklist-editor > p { font-size: 12px; }
+.task-checklist-group {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius-md);
+  padding: 9px;
+}
+.task-checklist-group legend { font-weight: 600; font-size: 12px; }
+.task-checklist-group legend span { margin-left: 6px; font-weight: 400; }
+.task-checklist-group > button { justify-self: start; }
+.task-checklist-entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.task-checklist-entry input[type="text"] { width: 100%; min-width: 0; }
+.task-checklist-entry input[type="checkbox"] { width: 16px; height: 16px; }
+.task-checklist-entry.checked input[type="text"] { color: var(--muted); text-decoration: line-through; }
+.task-checklist-progress { min-width: 0; display: grid; gap: 5px; }
+.task-checklist-progress-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.task-checklist-progress-heading span { display: inline-flex; gap: 5px; align-items: center; color: var(--muted); min-width: 0; }
+.task-checklist-progress-heading svg { flex: none; }
+.task-checklist-progress-heading strong { font-variant-numeric: tabular-nums; color: var(--accent); }
+.task-checklist-progress .progress-track { height: 7px; border: 1px solid hsl(var(--border)); }
+.task-checklist-progress.compact .progress-track { height: 5px; }
+.task-row .task-checklist-progress { flex: 0 1 100px; min-width: 80px; }
