@@ -2,6 +2,12 @@
 
 **Historial de verificaciones:** las cifras y limitaciones de este documento corresponden a revisiones anteriores. Para la evidencia de esta estabilización y los límites vigentes, consultar [ESTABILIZACION.md](ESTABILIZACION.md).
 
+## Icono de Formyx con esquinas redondeadas
+
+- Se verificaron los tamaños PNG, las diez representaciones ICNS (16–1024 px), seis tamaños ICO (16–256 px), transparencia exterior, centrado e igualdad del favicon con el PNG de 32 px.
+- `npm run check`, `npm run test` (35 pruebas), `npm run build:web` y `python3 -m unittest discover -s tests -q` (39 pruebas): correctos. El aviso previo de tamaño del bundle permanece.
+- No se modificaron Rust, esquema, dependencias, configuración Tauri ni identificador; no hay toolchain Rust en este entorno. La apariencia en el Dock, Finder, Explorador y barra de tareas debe validarse tras empaquetar e instalar en las plataformas de destino.
+
 ## Encabezado y progreso de proyecto
 
 - Encabezado compartido en vistas contextuales y rutas anteriores de proyecto. Iconos SVG con alternativa segura para valores no válidos; la marca utiliza el PNG existente de los iconos Tauri, empaquetado por Vite y conservando la relación de aspecto.

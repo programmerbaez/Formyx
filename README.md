@@ -1,6 +1,6 @@
 # Formyx 1.0.0 — candidata de código fuente
 
-<img src="public/formyx.webp" width="144" alt="Logo de Formyx: hormiga en grabado sobre violeta" />
+<img src="src-tauri/icons/icon.png" width="144" alt="Logo de Formyx: hormiga en grabado sobre violeta" />
 
 **Organiza tu código. Construye en equipo.**
 
@@ -10,7 +10,7 @@ Centro de gestión de proyectos de software local-first, gratuito y de código a
 
 ## Identidad y actualización desde DevFlow
 
-Formyx es el nuevo nombre de DevFlow. El logo original suministrado se conserva en `public/formyx.webp`; los iconos PNG, ICO e ICNS se derivan de él.
+Formyx es el nuevo nombre de DevFlow. El logo original suministrado se conserva en `public/formyx.webp`. La adaptación cuadrada con esquinas redondeadas y margen transparente se guarda en `src-tauri/icons/source.png` (1024 × 1024); de ella se generan los iconos PNG, ICO e ICNS y el favicon.
 
 Para conservar la instalación lógica y los datos existentes, se mantienen el identificador Tauri `com.andresbaez.devflow`, los directorios y nombres de SQLite, las claves del almacén seguro, el formato de intercambio y el Client ID de GitHub. Los acentos personalizados se mantienen; si no se guardó uno, el tema utiliza los nuevos violetas. No se requiere reimportar repositorios por el cambio de nombre. Cierra DevFlow antes de instalar Formyx y conserva un respaldo. La coexistencia o sustitución del instalador anterior debe verificarse nativamente; el nombre de aplicación cambia pero la identidad técnica permanece.
 
