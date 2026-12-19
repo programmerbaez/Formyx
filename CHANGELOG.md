@@ -2,6 +2,9 @@
 
 ## Cambios sin publicar
 
+- Wiki y Arquitectura: corregido el destino de la barra lateral, incluyendo las rutas antiguas y restauración de vistas. Una ruta desconocida ya no muestra el dashboard como si fuese otra sección.
+- Wiki: origen local/GitHub identificado, índice y referencias archivo/línea navegables sin alterar el hash de Tauri, inspector de símbolos y acceso a Arquitectura. Arquitectura: vista local diferenciada con prerrequisito Wiki explícito, grafo con dimensiones calculadas y contenedores primero, detalle de relaciones/evidencia y GitDiagram separado como proveedor opcional. Sin cambios de esquema, permisos ni dependencias.
+
 - Inicio: indicadores alineados y adaptables, tarjetas de proyectos con descripciones de hasta dos líneas y progreso por categorías semánticas, columnas de contenido que no igualan artificialmente su altura y vencimientos compactos.
 - Actividad reciente e historial de la bandeja: nombres de entidades, proyecto y clave de tareas, detalles del historial de tarjetas, commits cacheados (mensaje, SHA corto, rama y autor), fechas agrupadas y filtros Local/GitHub. Agrupa actualizaciones consecutivas del mismo proyecto y evita registros genéricos redundantes cuando existe detalle. Navegación contextual a proyectos, tareas y commits; sin migraciones ni nuevas dependencias.
 

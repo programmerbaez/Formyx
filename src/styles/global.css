@@ -2986,3 +2986,104 @@ button.home-project-card {
     align-items: flex-start;
   }
 }
+
+/* Technical project views */
+.analysis-page .page-title {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.analysis-page .page-title-actions {
+  flex-wrap: wrap;
+  flex-shrink: 1;
+}
+.analysis-link {
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent);
+  font-weight: 550;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+}
+.analysis-link:hover {
+  background: var(--accent-soft);
+  text-decoration: underline;
+}
+.analysis-revision {
+  overflow-wrap: anywhere;
+}
+.wiki-file-inspector {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  border-radius: var(--radius-md);
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+.wiki-file-inspector li.selected {
+  color: var(--accent);
+  font-weight: 650;
+}
+.wiki-markdown button.wiki-code-ref {
+  display: inline;
+  min-height: 0;
+  padding: 0 3px;
+  border: 0;
+  color: var(--accent);
+  background: var(--accent-soft);
+  overflow-wrap: anywhere;
+}
+.architecture-local,
+.architecture-external {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.architecture-empty {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding: 18px 12px;
+  border: 1px dashed hsl(var(--border));
+  border-radius: var(--radius-md);
+  margin-top: 12px;
+}
+.architecture-meta {
+  margin: 10px 0;
+}
+.architecture-tools {
+  flex-wrap: wrap;
+}
+.architecture-canvas {
+  height: min(58vh, 620px);
+  min-height: 280px;
+  overflow: auto;
+  touch-action: none;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  margin: 12px 0;
+}
+.architecture-node-list {
+  max-height: 240px;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 4px;
+  list-style: none;
+  padding: 0;
+}
+.architecture-node-list button {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.architecture-node-list button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.architecture-external summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 650;
+}

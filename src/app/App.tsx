@@ -1,5 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   AlertTriangle,
@@ -46,8 +46,7 @@ import {
 } from '../features/product/Views';
 import { Automation, GitHub, Settings } from '../features/product/Settings';
 import { StatusBadge, suggestPrefix } from '../features/product/ui';
-const Wiki = lazy(() => import('../features/product/Wiki').then(module => ({ default: module.Wiki })));
-const Architecture = lazy(() => import('../features/product/Architecture').then(module => ({ default: module.Architecture })));
+import { AnalysisRoute, analysisRoutes, analysisSidebarTarget } from './analysisRoutes';
 
 function accentTokens(hex: string) {
   const match = hex.match(/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
@@ -523,7 +522,15 @@ export function App() {
                 {t('PROYECTO ACTIVO', 'ACTIVE PROJECT')}
                 <select
                   value={project?.id ?? ''}
-                  onChange={(e) => void selectProject(e.target.value)}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    if (!activeProjects.some(candidate => candidate.id === id)) return;
+                    // In contextual views the URL owns the project selection.
+                    // Switch the route as well, rather than saving a setting
+                    // that the current route would immediately override.
+                    if (projectRoute) navigate(`/projects/${encodeURIComponent(id)}/${projectRoute[2]}`);
+                    else void selectProject(id);
+                  }}
                 >
                   <option value="" disabled>
                     {t('Sin proyecto', 'No project')}
@@ -563,7 +570,7 @@ export function App() {
                     return (
                       <NavLink
                         key={path}
-                        to={path}
+                        to={analysisSidebarTarget(path, project?.id)}
                         end
                         title={textLabel}
                         aria-label={textLabel}
@@ -815,8 +822,7 @@ export function App() {
               <Route path="/projects/:projectId/roadmap" element={<Stages key={`milestones-${project?.id}`} table="milestones" />} />
               <Route path="/documents" element={<Documents key={project?.id} />} />
               <Route path="/projects/:projectId/documents" element={<Documents key={project?.id} />} />
-              <Route path="/projects/:projectId/wiki" element={<Suspense fallback={<p>{t("Cargando Wiki…", "Loading Wiki…")}</p>}><Wiki key={project?.id} /></Suspense>} />
-              <Route path="/projects/:projectId/architecture" element={<Suspense fallback={<p>{t("Cargando arquitectura…", "Loading architecture…")}</p>}><Architecture key={project?.id} /></Suspense>} />
+              {analysisRoutes.map(({ path, section, legacy }) => <Route key={path} path={path} element={<AnalysisRoute section={section} legacy={legacy} />} />)}
               <Route path="/projects/:projectId/settings" element={<ProjectSettings />} />
               <Route path="/integrations" element={<GitHub key={project?.id} login={login} setLogin={setLogin} sessionStatus={githubSessionStatus} setSessionStatus={setGithubSessionStatus} />} />
               <Route path="/analytics" element={<Analytics />} />
@@ -824,7 +830,7 @@ export function App() {
               <Route path="/settings" element={<Settings />} />
               <Route path="/inbox" element={<Inbox />} />
               <Route path="/search" element={<SearchView query={query} />} />
-              <Route path="*" element={<Dashboard />} />
+              <Route path="*" element={<section className="dashboard"><h1>{t('Sección no encontrada', 'Section not found')}</h1><p className="muted">{t('La ruta no corresponde a una sección de Formyx.', 'This route does not match a Formyx section.')}</p><Link className="analysis-link" to="/">{t('Volver a Inicio', 'Return home')}</Link></section>} />
             </Routes>
           </main>
         </div>

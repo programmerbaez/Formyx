@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorText } from './model';
+import { Link } from 'react-router-dom';
+import { structuralLayout } from './architectureLayout';
 import { useProduct } from './context';
 import { MermaidPreview } from './MermaidPreview';
 
@@ -16,6 +18,8 @@ type Result = { graph: Graph; mermaid: string };
 
 export function Architecture() {
   const { project, t, data } = useProduct();
+  const projectId = project?.id;
+  const wikiPath = projectId ? `/projects/${encodeURIComponent(projectId)}/wiki` : '/wiki';
   type External = { provider: string; project: string; revision: string | null; fetchedAt: string; formatVersion: number; source: string; repository: string; diagramUrl: string | null; githubUrl: string | null; limitations: string[]; summary: string; components: string[]; relationships: string[]; explanations: string[]; mermaid: string | null };
   const [external, setExternal] = useState<External | null>(null);
   const [consent, setConsent] = useState(false);
@@ -30,24 +34,25 @@ export function Architecture() {
   const currentRepository = useRef(repositoryUrl);
   currentRepository.current = repositoryUrl;
   useEffect(() => {
-    if (!project) { setExternal(null); setProvider('local_static'); setRepo(''); return; }
+    if (!projectId) { setExternal(null); setProvider('local_static'); setRepo(''); return; }
     let active = true;
     setExternal(null); setConsent(false); setExternalError(''); setExternalBusy(false);
     void Promise.all([
-      api<string>('analysis_provider_get', { project: project.id }),
-      api<External | null>('analysis_external_result_get', { project: project.id, providerId: 'gitdiagram' }),
+      api<string>('analysis_provider_get', { project: projectId }),
+      api<External | null>('analysis_external_result_get', { project: projectId, providerId: 'gitdiagram' }),
     ]).then(([selected, cached]) => {
       if (!active) return;
       setProvider(selected); setExternal(cached?.repository.toLowerCase() === repositoryUrl.toLowerCase() ? cached : null);
     }).catch((e) => { if (active) setExternalError(errorText(e)); });
     return () => { active = false; };
-  }, [project, repositoryUrl]);
+  }, [projectId, repositoryUrl]);
   useEffect(() => {
     setRepo(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repositoryUrl) ? repositoryUrl : '');
     setConsent(false);
   }, [repositoryUrl]);
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState('');
+  const [needsWiki, setNeedsWiki] = useState(false);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState('all');
   const [selected, setSelected] = useState('');
@@ -59,17 +64,25 @@ export function Architecture() {
   const requestId = useRef(0);
 
   const load = useCallback(async (generate = false) => {
-    if (!project) { setResult(null); return; }
+    if (!projectId) { setResult(null); return; }
     const request = ++requestId.current;
-    const projectId = project.id;
     setBusy(true);
     setError('');
+    setNeedsWiki(false);
     try {
       const value = await api<Result>(generate ? 'architecture_generate' : 'architecture_get', { project: projectId });
       if (request === requestId.current) setResult(value);
-    } catch (e) { if (request === requestId.current) setError(errorText(e)); }
+    } catch (e) {
+      if (request === requestId.current) {
+        const message = errorText(e);
+        if (message.includes('Primero genera la Wiki del proyecto.')) {
+          setResult(null);
+          setNeedsWiki(true);
+        } else setError(message);
+      }
+    }
     finally { if (request === requestId.current) setBusy(false); }
-  }, [project]);
+  }, [projectId]);
   useEffect(() => {
     requestId.current++;
     const sequence = requestId;
@@ -80,41 +93,18 @@ export function Architecture() {
   }, [load]);
   const graph = result?.graph;
   const nodes = useMemo(() => (graph?.nodes ?? []).filter((n) =>
-    (kind === 'all' || n.kind === kind) && `${n.label} ${n.id}`.toLowerCase().includes(query.toLowerCase())), [graph, kind, query]);
+    (kind === 'all' || n.kind === kind) && `${n.kind === 'project' ? project?.name : n.label} ${n.id}`.toLowerCase().includes(query.toLowerCase())), [graph, kind, query, project?.name]);
   const visibleNodes = useMemo(() => nodes.slice(0, 300), [nodes]);
-  const width = 1100, height = Math.max(480, visibleNodes.length * 88);
-  const placements = useMemo(() => {
-    const visible = new Set(visibleNodes.map(n => n.id));
-    const incoming = new Map<string, number>();
-    const outgoing = new Map<string, string[]>();
-    visibleNodes.forEach(n => { incoming.set(n.id, 0); outgoing.set(n.id, []); });
-    graph?.edges.forEach(e => {
-      if (visible.has(e.from) && visible.has(e.to)) {
-        outgoing.get(e.from)?.push(e.to);
-        incoming.set(e.to, (incoming.get(e.to) ?? 0) + 1);
-      }
-    });
-    const level = new Map<string, number>();
-    const queue = visibleNodes.filter(n => !incoming.get(n.id)).map(n => n.id);
-    queue.forEach(id => level.set(id, 0));
-    for (let i = 0; i < queue.length; i++) {
-      const id = queue[i], nextLevel = (level.get(id) ?? 0) + 1;
-      (outgoing.get(id) ?? []).forEach(to => {
-        level.set(to, Math.max(level.get(to) ?? 0, nextLevel));
-        const degree = (incoming.get(to) ?? 0) - 1;
-        incoming.set(to, degree);
-        if (!degree) queue.push(to);
-      });
-    }
-    const groups = new Map<number, typeof visibleNodes>();
-    visibleNodes.forEach(n => {
-      const depth = level.get(n.id) ?? 0;
-      groups.set(depth, [...(groups.get(depth) ?? []), n]);
-    });
-    return [...groups.entries()].flatMap(([depth, group]) => group.map((node, i) => ({
-      node, x: 30 + depth * 300, y: 30 + i * 88,
-    })));
-  }, [visibleNodes, graph]);
+  const { width, height, placements } = useMemo(() => structuralLayout(visibleNodes, graph?.edges ?? []), [visibleNodes, graph]);
+  const nodeLabel = (node: Graph['nodes'][number]) => node.kind === 'project' ? String(project?.name ?? node.label) : node.label;
+  const graphNodesById = useMemo(() => new Map((graph?.nodes ?? []).map(node => [node.id, node])), [graph]);
+  const relationLabel = (relation: string) => ({
+    'directory-in-project': t('Directorio contenido en', 'Directory contained in'),
+    'file-in-directory': t('Archivo contenido en', 'File contained in'),
+    'language-of-file': t('Lenguaje del archivo', 'File language'),
+    'symbol-in-file': t('Símbolo del archivo', 'File symbol'),
+  }[relation] ?? relation);
+  const relatedLabel = (id: string) => { const node = graphNodesById.get(id); return node ? nodeLabel(node) : id; };
   const byId = new Map(placements.map((p) => [p.node.id, p]));
   const download = (name: string, type: string, data: string | Blob) => {
     const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type }));
@@ -131,7 +121,7 @@ export function Architecture() {
     clone.setAttribute('viewBox', `0 0 ${width} ${height}`);
     clone.querySelector('g')?.removeAttribute('transform');
     clone.querySelectorAll('[fill], [stroke]').forEach((element) => {
-      if (element.getAttribute('fill')?.startsWith('var(')) element.setAttribute('fill', '#ffffff');
+      if (element.getAttribute('fill')?.startsWith('var(')) element.setAttribute('fill', element.tagName.toLowerCase() === 'text' ? '#172b4d' : '#ffffff');
       if (element.getAttribute('stroke')?.startsWith('var(')) element.setAttribute('stroke', '#667085');
     });
     clone.querySelectorAll('text').forEach((element) => {
@@ -160,9 +150,78 @@ export function Architecture() {
       setError(errorText(e));
     }
   };
-  return <section className="module">
-    <div className="module">
-      <h3>{t('Resultado externo · GitDiagram', 'External result · GitDiagram')}</h3>
+  return <section className="dashboard analysis-page architecture-page">
+    <div className="page-title">
+      <div>
+        <h1>{t('Arquitectura', 'Architecture')} · {project?.name}</h1>
+        <p className="muted">{t('Mapa visual de la estructura del código, derivado de la Wiki guardada de este proyecto.', 'Visual code structure derived from this project’s saved Wiki.')}</p>
+      </div>
+      <div className="page-title-actions">
+        <Link className="analysis-link" to={wikiPath}>{t('Abrir Wiki', 'Open Wiki')}</Link>
+        <button type="button" className="primary" disabled={busy || needsWiki || !projectId} onClick={() => void load(true)}>{busy ? t('Cargando…', 'Loading…') : t('Regenerar diagrama', 'Regenerate diagram')}</button>
+      </div>
+    </div>
+    <section className="module architecture-local">
+      <h2>{t('Grafo estructural local', 'Local structural graph')}</h2>
+      <p className="muted">{t('Proyecto, directorios, archivos, lenguajes y símbolos. Las relaciones representan pertenencia estructural, no llamadas, importaciones ni flujo de datos.', 'Project, directories, files, languages and symbols. Relationships show structural membership, not calls, imports or data flow.')}</p>
+      {busy && !graph && <p role="status">{t('Cargando la arquitectura guardada…', 'Loading saved architecture…')}</p>}
+      {needsWiki && <div className="architecture-empty"><strong>{t('Primero genera la Wiki del proyecto', 'Generate the project Wiki first')}</strong><p className="muted">{t('Selecciona el código fuente en Wiki y genera su documentación. Después podrás visualizar su estructura aquí.', 'Select the source code in Wiki and generate its documentation. You can then visualize its structure here.')}</p><Link className="analysis-link" to={wikiPath}>{t('Ir a Wiki', 'Go to Wiki')}</Link></div>}
+      {error && <p role="alert" className="error-banner">{error}</p>}
+      {!graph && !busy && !needsWiki && error && <button type="button" onClick={() => void load()}>{t('Reintentar', 'Retry')}</button>}
+    {graph && <>
+      <div className="tags architecture-meta"><span className="pill">{graph.nodes.length} {t('nodos', 'nodes')}</span><span className="pill">{graph.edges.length} {t('relaciones estructurales', 'structural relationships')}</span><span className="pill">{graph.engine}</span></div>
+      <p className="muted analysis-revision">{t('Revisión de Wiki', 'Wiki revision')}: {graph.revision}</p>
+      <div className="toolbar architecture-tools">
+        <input aria-label={t('Buscar nodos', 'Search nodes')} placeholder={t('Buscar nodos…', 'Search nodes…')} value={query} onChange={e => setQuery(e.target.value)} />
+        <select aria-label={t('Filtrar tipo', 'Filter kind')} value={kind} onChange={e => setKind(e.target.value)}><option value="all">{t('Todos los tipos', 'All kinds')}</option>{[...new Set(graph.nodes.map(n => n.kind))].map(k => <option key={k}>{k}</option>)}</select>
+        <button type="button" aria-label={t('Acercar', 'Zoom in')} onClick={() => setScale(v => Math.min(2, v + .1))}>+</button><button type="button" aria-label={t('Alejar', 'Zoom out')} onClick={() => setScale(v => Math.max(.5, v - .1))}>−</button>
+        <button type="button" onClick={() => { setScale(1); setPosition({x:0,y:0}); }}>{t('Restablecer', 'Reset')}</button>
+        <button type="button" onClick={() => download('architecture.mmd','text/plain;charset=utf-8',result.mermaid)}>{t('Exportar Mermaid', 'Export Mermaid')}</button>
+        <button type="button" onClick={() => {
+           const svg = svgRef.current;
+           if (!svg) return;
+           const clone = svg.cloneNode(true) as SVGSVGElement;
+           clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+           clone.setAttribute('width', String(width));
+           clone.setAttribute('height', String(height));
+           clone.setAttribute('viewBox', `0 0 ${width} ${height}`);
+           clone.querySelector('g')?.removeAttribute('transform');
+           clone.querySelectorAll('[fill], [stroke]').forEach(element => {
+             if (element.getAttribute('fill')?.startsWith('var(')) element.setAttribute('fill', element.tagName.toLowerCase() === 'text' ? '#172b4d' : '#ffffff');
+             if (element.getAttribute('stroke')?.startsWith('var(')) element.setAttribute('stroke', '#667085');
+           });
+           clone.querySelectorAll('text').forEach(element => {
+             if (element.getAttribute('fill')?.startsWith('var(')) element.setAttribute('fill', '#172b4d');
+           });
+           download('architecture.svg', 'image/svg+xml;charset=utf-8', new XMLSerializer().serializeToString(clone));
+         }}>{t('Exportar SVG', 'Export SVG')}</button>
+        <button type="button" onClick={() => void exportPng()}>{t('Exportar PNG', 'Export PNG')}</button>
+        <button type="button" onClick={() => { const panel = svgRef.current?.parentElement; if (panel?.requestFullscreen) void panel.requestFullscreen().catch(e => setError(errorText(e))); else setError(t('Pantalla completa no disponible en este sistema.', 'Fullscreen is unavailable on this system.')); }}>{t('Pantalla completa', 'Fullscreen')}</button>
+      </div>
+      {!nodes.length && <p className="muted">{t('No hay nodos para estos filtros.', 'No nodes match these filters.')}</p>}
+      {nodes.length > visibleNodes.length && <p className="muted">{t(`Mostrando ${visibleNodes.length} de ${nodes.length} nodos; refine la búsqueda.`, `Showing ${visibleNodes.length} of ${nodes.length} nodes; refine your search.`)}</p>}
+      <div className="architecture-canvas" onWheel={e => { if (e.ctrlKey) { e.preventDefault(); setScale(v => Math.max(.5, Math.min(2, v - e.deltaY * .001))); } }} onPointerMove={e => { if (drag) setPosition({x:drag.originX+e.clientX-drag.x,y:drag.originY+e.clientY-drag.y}); }} onPointerUp={e => { if (drag) { if (svgRef.current?.hasPointerCapture(e.pointerId)) svgRef.current.releasePointerCapture(e.pointerId); setDrag(null); } }} onPointerCancel={() => setDrag(null)}>
+        <svg ref={svgRef} id="architecture-graph" role="img" aria-label={t('Grafo de arquitectura; use la lista accesible para seleccionar nodos.', 'Architecture graph; use the accessible list to select nodes.')} width={width} height={height} onPointerDown={e => { if (e.target === e.currentTarget) { e.currentTarget.setPointerCapture(e.pointerId); setDrag({x:e.clientX,y:e.clientY,originX:position.x,originY:position.y}); } }}>
+          <g transform={`translate(${position.x} ${position.y}) scale(${scale})`}>
+             {graph.edges.map((edge,i) => { const a=byId.get(edge.from),b=byId.get(edge.to); return a&&b?<g key={`${edge.from}:${edge.to}:${edge.relation}:${i}`}><line x1={a.x+100} y1={a.y+28} x2={b.x+100} y2={b.y+28} stroke="#7b8794" /><text x={(a.x+b.x)/2+100} y={(a.y+b.y)/2+24} fill="#566273" fontSize="9">{edge.relation}</text></g>:null; })}
+            {placements.map(({node,x,y}) => <g key={node.id} onClick={() => setSelected(node.id)} style={{cursor:'pointer'}}><rect x={x} y={y} width="200" height="56" rx="8" fill={selected===node.id?'var(--accent-soft)':'var(--panel)'} stroke={selected===node.id?'var(--accent)':'var(--border-strong)'} /><text x={x+10} y={y+23} fill="var(--muted-strong)" fontSize="12">{nodeLabel(node).slice(0,28)}</text><text x={x+10} y={y+43} fill="var(--muted)" fontSize="10">{node.kind}</text></g>)}
+          </g>
+        </svg>
+      </div>
+      {selected && <div className="wiki-file-inspector" aria-live="polite">{(() => {
+        const node = graphNodesById.get(selected);
+        const relationships = graph.edges.filter(edge => edge.from === selected || edge.to === selected);
+        return <>
+          <strong>{node && nodeLabel(node)} · {node?.kind}</strong>
+          <ul>{relationships.map((edge, i) => <li key={i}>{relatedLabel(edge.from)} → {relationLabel(edge.relation)} → {relatedLabel(edge.to)}{edge.evidence && <small className="muted"> · {edge.evidence}</small>}</li>)}</ul>
+          {!relationships.length && <small className="muted">{t('Sin relaciones estructurales registradas.', 'No recorded structural relationships.')}</small>}
+        </>;
+      })()}<Link className="analysis-link" to={wikiPath}>{t('Abrir Wiki del proyecto', 'Open project Wiki')}</Link></div>}
+      <ul className="architecture-node-list" aria-label={t('Nodos del diagrama', 'Diagram nodes')}>{visibleNodes.map(n=><li key={n.id}><button type="button" aria-pressed={selected===n.id} onClick={()=>setSelected(n.id)}>{nodeLabel(n)} · {n.kind}</button></li>)}</ul>
+    </>}
+    </section>
+    <details className="module section-space architecture-external">
+      <summary>{t('Proveedor externo · GitDiagram', 'External provider · GitDiagram')}</summary>
       <p className="muted">{t('Vista segura de flowcharts; el código original sigue disponible. La revisión no está verificada.', 'Safe flowchart preview; the original source remains available. The revision is unverified.')}</p>
       {external && <div>
         <p>{t('Obtenido', 'Fetched')}: {external.fetchedAt} · {t('Revisión', 'Revision')}: {external.revision ?? t('no verificada', 'unverified')} · {t('Formato', 'Format')} v{external.formatVersion}</p>
@@ -172,7 +231,9 @@ export function Architecture() {
         {external.mermaid && <><MermaidPreview key={external.repository + external.fetchedAt} source={external.mermaid} /><details><summary>{t('Código Mermaid original', 'Original Mermaid source')}</summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{external.mermaid}</pre></details></>}
         {external.limitations.map((line) => <p className="muted" key={line}>{line}</p>)}
       </div>}
-      {!external && <p className="muted">{t('No hay resultado externo guardado; el grafo local sigue disponible abajo.', 'No saved external result; the local graph remains available below.')}</p>}
+      {!external && <p className="muted">{t('No hay resultado externo guardado. El grafo local es independiente.', 'No saved external result. The local graph is independent.')}</p>}
+      {!repo && <p className="muted">{t('GitDiagram requiere un repositorio público de GitHub vinculado. No se admiten repositorios privados.', 'GitDiagram requires a linked public GitHub repository. Private repositories are not supported.')}</p>}
+      {repo && provider !== 'gitdiagram' && <p className="muted">{t('Activa GitDiagram en la configuración de este proyecto para consultar un diagrama público existente.', 'Enable GitDiagram in project settings to query an existing public diagram.')} <Link className="analysis-link" to={`/projects/${encodeURIComponent(projectId ?? '')}/settings`}>{t('Configurar proveedor', 'Configure provider')}</Link></p>}
       {provider === 'gitdiagram' && repo && <>
         <label className="inline-check"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
           {t(`Autorizo enviar ${repo} a GitDiagram, servicio público. No se envían código fuente ni token de GitHub.`, `I authorize sending ${repo} to public GitDiagram. No source code or GitHub token is sent.`)}
@@ -188,51 +249,6 @@ export function Architecture() {
         }}>{externalBusy ? t('Consultando…', 'Querying…') : t('Consultar GitDiagram', 'Query GitDiagram')}</button>
       </>}
       {externalError && <p role="alert" className="error-banner">{externalError}</p>}
-    </div>
-    <div className="section-heading"><div><h2>{t('Arquitectura', 'Architecture')}</h2><p className="muted">{t('Grafo estructural de la Wiki activa; no infiere imports ni llamadas.', 'Structural graph from the active Wiki; imports and calls are not inferred.')}</p></div>
-      <button type="button" disabled={busy} onClick={() => void load(true)}>{busy ? t('Generando…', 'Generating…') : t('Generar', 'Generate')}</button>
-    </div>
-    {error && <p role="alert" className="error-banner">{error}</p>}
-    {graph && <>
-      <p className="muted">{t('Fuente: solo Wiki cacheada', 'Source: cached Wiki only')} · {graph.revision} · {graph.engine} · {graph.providers.filter(p => p.available).length ? '' : t('Proveedores no configurados', 'Providers not configured')}</p>
-      <div className="actions">
-        <input aria-label={t('Buscar nodos', 'Search nodes')} placeholder={t('Buscar nodos…', 'Search nodes…')} value={query} onChange={e => setQuery(e.target.value)} />
-        <select aria-label={t('Filtrar tipo', 'Filter kind')} value={kind} onChange={e => setKind(e.target.value)}><option value="all">{t('Todos los tipos', 'All kinds')}</option>{[...new Set(graph.nodes.map(n => n.kind))].map(k => <option key={k}>{k}</option>)}</select>
-        <button type="button" aria-label={t('Acercar', 'Zoom in')} onClick={() => setScale(v => Math.min(2, v + .1))}>+</button><button type="button" aria-label={t('Alejar', 'Zoom out')} onClick={() => setScale(v => Math.max(.5, v - .1))}>−</button>
-        <button type="button" onClick={() => { setScale(1); setPosition({x:0,y:0}); }}>{t('Restablecer', 'Reset')}</button>
-        <button type="button" onClick={() => download('architecture.mmd','text/plain;charset=utf-8',result.mermaid)}>{t('Exportar Mermaid', 'Export Mermaid')}</button>
-         <button type="button" onClick={() => {
-           const svg = svgRef.current;
-           if (!svg) return;
-           const clone = svg.cloneNode(true) as SVGSVGElement;
-           clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-           clone.setAttribute('width', String(width));
-           clone.setAttribute('height', String(height));
-           clone.setAttribute('viewBox', `0 0 ${width} ${height}`);
-           clone.querySelector('g')?.removeAttribute('transform');
-           clone.querySelectorAll('[fill], [stroke]').forEach(element => {
-             if (element.getAttribute('fill')?.startsWith('var(')) element.setAttribute('fill', '#ffffff');
-             if (element.getAttribute('stroke')?.startsWith('var(')) element.setAttribute('stroke', '#667085');
-           });
-           clone.querySelectorAll('text').forEach(element => {
-             if (element.getAttribute('fill')?.startsWith('var(')) element.setAttribute('fill', '#172b4d');
-           });
-           download('architecture.svg', 'image/svg+xml;charset=utf-8', new XMLSerializer().serializeToString(clone));
-         }}>{t('Exportar SVG', 'Export SVG')}</button>
-        <button type="button" onClick={() => void exportPng()}>{t('Exportar PNG', 'Export PNG')}</button>
-        <button type="button" onClick={() => svgRef.current?.parentElement?.requestFullscreen()}>{t('Pantalla completa', 'Fullscreen')}</button>
-      </div>
-      {nodes.length > visibleNodes.length && <p className="muted">{t(`Mostrando ${visibleNodes.length} de ${nodes.length} nodos; refine la búsqueda.`, `Showing ${visibleNodes.length} of ${nodes.length} nodes; refine your search.`)}</p>}
-      <div style={{ overflow: 'auto', height: '65vh', border: '1px solid var(--border)', marginTop: 12, touchAction: 'none' }} onWheel={e => { if (e.ctrlKey) { e.preventDefault(); setScale(v => Math.max(.5, Math.min(2, v - e.deltaY * .001))); } }} onPointerMove={e => { if (drag) setPosition({x:drag.originX+e.clientX-drag.x,y:drag.originY+e.clientY-drag.y}); }} onPointerUp={e => { if (drag) { if (svgRef.current?.hasPointerCapture(e.pointerId)) svgRef.current.releasePointerCapture(e.pointerId); setDrag(null); } }} onPointerCancel={() => setDrag(null)}>
-        <svg ref={svgRef} id="architecture-graph" role="img" aria-label={t('Grafo de arquitectura; use la lista accesible para seleccionar nodos.', 'Architecture graph; use the accessible list to select nodes.')} width={width} height={height} onPointerDown={e => { if (e.target === e.currentTarget) { e.currentTarget.setPointerCapture(e.pointerId); setDrag({x:e.clientX,y:e.clientY,originX:position.x,originY:position.y}); } }}>
-          <g transform={`translate(${position.x} ${position.y}) scale(${scale})`}>
-             {graph.edges.map((edge,i) => { const a=byId.get(edge.from),b=byId.get(edge.to); return a&&b?<g key={`${edge.from}:${edge.to}:${edge.relation}:${i}`}><line x1={a.x+100} y1={a.y+28} x2={b.x+100} y2={b.y+28} stroke="#7b8794" /><text x={(a.x+b.x)/2+100} y={(a.y+b.y)/2+24} fill="#566273" fontSize="9">{edge.relation}</text></g>:null; })}
-            {placements.map(({node,x,y}) => <g key={node.id} onClick={() => setSelected(node.id)} style={{cursor:'pointer'}}><rect x={x} y={y} width="200" height="56" rx="8" fill={selected===node.id?'#dce8ff':'#ffffff'} stroke={selected===node.id?'#2858a5':'#9aa5b1'} /><text x={x+10} y={y+23} fill="#172b4d" fontSize="12">{node.label.slice(0,28)}</text><text x={x+10} y={y+43} fill="#566273" fontSize="10">{node.kind}</text></g>)}
-          </g>
-        </svg>
-      </div>
-      {selected && <div aria-live="polite">{(() => { const node=graph.nodes.find(n=>n.id===selected); const incoming=graph.edges.filter(e=>e.to===selected); const outgoing=graph.edges.filter(e=>e.from===selected); return <><p>{node?.label} · {node?.kind}{node?.file && ` · ${node.file}`}{node?.line != null && `:${node.line}`}{node?.evidence && ` · ${node.evidence}`}</p><p>{t('Entrantes', 'Incoming')}: {incoming.map(e=>`${e.from} (${e.relation})`).join(', ') || '—'}</p><p>{t('Salientes', 'Outgoing')}: {outgoing.map(e=>`${e.to} (${e.relation})`).join(', ') || '—'}</p></>; })()}<a href={`/projects/${project?.id}/wiki`}>{t('Abrir Wiki del proyecto', 'Open project Wiki')}</a></div>}
-      <ul aria-label={t('Nodos del diagrama', 'Diagram nodes')}>{visibleNodes.map(n=><li key={n.id}><button type="button" aria-pressed={selected===n.id} onClick={()=>setSelected(n.id)}>{n.label} · {n.kind}</button></li>)}</ul>
-    </>}
+    </details>
   </section>;
 }

@@ -2,6 +2,13 @@
 
 **Historial de verificaciones:** las cifras y limitaciones de este documento corresponden a revisiones anteriores. Para la evidencia de esta estabilización y los límites vigentes, consultar [ESTABILIZACION.md](ESTABILIZACION.md).
 
+## Corrección de navegación Wiki y Arquitectura
+
+- La barra lateral apuntaba a `/wiki` y `/architecture` sin coincidencia de rutas: el comodín renderizaba Inicio. Se registran los alias, que redirigen al proyecto activo, y se conservan las rutas contextuales. Cambiar proyecto dentro de una vista contextual cambia también su ruta; sin proyecto se muestra una selección explícita.
+- Wiki identifica correctamente la fuente, permite buscar y seleccionar referencias de archivos/símbolos, y usa desplazamiento interno para el índice sin reemplazar el hash. Arquitectura separa el grafo local del proveedor externo y guía a Wiki cuando falta la generación. El lienzo incluye todas las posiciones renderizadas (límite de 300 nodos); los detalles se basan solo en evidencia estructural registrada.
+- `npm run check`, `npm run test` (27 pruebas, incluidas cuatro de rutas/renderizado y dos de dimensiones del grafo), `npm run build:web` y `python3 tests/test_product_schema.py -v` (24): correctos. Permanece el aviso de tamaño del bundle principal.
+- No se ejecutó Rust (toolchain no disponible; no hubo cambios Rust), ni análisis real de un repositorio, ni exportación/visualización en WKWebView o WebView2. DeepWiki sigue no disponible y GitDiagram conserva su alcance y consentimiento documentados.
+
 ## Mejora del inicio e historial de actividad
 
 - `npm run check`, `npm run test` (21 pruebas, incluidas 4 de normalización de actividad y una de renderizado del inicio), `npm run build:web` y `python3 tests/test_product_schema.py -v` (24 pruebas): correctos. Vite mantiene el aviso del tamaño del bundle principal.

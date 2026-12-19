@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
+import { Link } from 'react-router-dom';
 import { BookMarked, Download, FileCode2, FolderOpen, Search, X } from 'lucide-react';
 import { api, errorText } from './model';
 import { ProjectRequired } from './Views';
@@ -27,9 +28,6 @@ type WikiState = {
   error: string | null;
 };
 
-const headingId = (value: string) =>
-  value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w-]+/g, '-').replace(/^-|-$/g, '');
-
 export function Wiki() {
   const c = useProduct();
   const projectId = c.project?.id;
@@ -38,14 +36,24 @@ export function Wiki() {
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState('');
   const [selectedPath, setSelectedPath] = useState('');
+  const [selectedLine, setSelectedLine] = useState<number | null>(null);
+  const [headings, setHeadings] = useState<{ title: string; depth: number }[]>([]);
+  const documentRef = useRef<HTMLDivElement>(null);
+  const inspectorRef = useRef<HTMLDivElement>(null);
+  const requestId = useRef(0);
+  const currentProject = useRef(projectId);
+  currentProject.current = projectId;
 
   const refresh = useCallback(async () => {
     if (!projectId) return;
+    const request = ++requestId.current;
     try {
-      setState(await api<WikiState>('wiki_get_state', { project: projectId }));
+      const value = await api<WikiState>('wiki_get_state', { project: projectId });
+      if (request !== requestId.current || currentProject.current !== projectId) return;
+      setState(value);
       setLoadError('');
     } catch (error) {
-      setLoadError(errorText(error));
+      if (request === requestId.current && currentProject.current === projectId) setLoadError(errorText(error));
     }
   }, [projectId]);
 
@@ -53,14 +61,23 @@ export function Wiki() {
     setState(null);
     setQuery('');
     setSelectedPath('');
+    setSelectedLine(null);
     void refresh();
+    const sequence = requestId;
+    return () => { sequence.current++; };
   }, [refresh]);
 
   const analyzing = state?.status === 'running' || state?.status === 'analyzing';
   useEffect(() => {
     if (!projectId || !analyzing) return;
-    const timer = window.setInterval(() => void refresh(), 900);
-    return () => window.clearInterval(timer);
+    let active = true;
+    let timer: number;
+    const poll = async () => {
+      await refresh();
+      if (active) timer = window.setTimeout(() => void poll(), 900);
+    };
+    timer = window.setTimeout(() => void poll(), 900);
+    return () => { active = false; window.clearTimeout(timer); };
   }, [analyzing, projectId, refresh]);
 
   const generation = state?.current ?? null;
@@ -86,13 +103,16 @@ export function Wiki() {
       file.language.toLowerCase().includes(q) ||
       file.symbols.some((symbol) => `${symbol.name} ${symbol.kind}`.toLowerCase().includes(q));
   }), [query, tree]);
-  const headings = useMemo(
-    () => (generation?.markdown ?? '').split('\n').flatMap((line) => {
-      const match = line.match(/^(#{1,3})\s+(.+)$/);
-      return match ? [{ title: match[2].replace(/`/g, ''), id: headingId(match[2].replace(/`/g, '')), depth: match[1].length }] : [];
-    }),
-    [generation?.markdown],
-  );
+  useEffect(() => {
+    const elements = documentRef.current?.querySelectorAll('h1,h2,h3') ?? [];
+    setHeadings(Array.from(elements, (element) => ({ title: element.textContent ?? '', depth: Number(element.tagName.slice(1)) })));
+  }, [generation?.markdown]);
+  const selectReference = (path: string, line: number | null = null) => {
+    if (!tree.some(file => file.path === path)) return;
+    setSelectedPath(path);
+    setSelectedLine(line);
+    window.requestAnimationFrame(() => inspectorRef.current?.scrollIntoView({ block: 'nearest' }));
+  };
 
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -119,10 +139,10 @@ export function Wiki() {
 
   return (
     <ProjectRequired>
-      {!projectId ? null : <section className="dashboard">
+      {!projectId ? null : <section className="dashboard analysis-page wiki-page">
         <div className="page-title">
           <div>
-            <h1><BookMarked size={20} aria-hidden="true" /> Formyx Wiki</h1>
+            <h1>Wiki · {c.project?.name}</h1>
             <p className="muted">{c.t('Documentación técnica estática del código fuente. Las generaciones guardadas están disponibles sin conexión.', 'Static source-code documentation. Saved generations are available offline.')}</p>
           </div>
           <div className="page-title-actions">
@@ -130,6 +150,7 @@ export function Wiki() {
             <button type="button" className="primary" disabled={busy || analyzing || !state?.source} onClick={generate}>
               <BookMarked size={15}/>{generation ? c.t('Regenerar', 'Regenerate') : c.t('Generar Wiki', 'Generate Wiki')}
             </button>
+            {generation && <Link className="analysis-link" to={`/projects/${encodeURIComponent(projectId)}/architecture`}>{c.t('Ver arquitectura', 'View architecture')}</Link>}
             {analyzing && <button type="button" onClick={() => void run(() => api('wiki_cancel', { project: projectId }))}><X size={15}/>{c.t('Cancelar', 'Cancel')}</button>}
           </div>
         </div>
@@ -138,15 +159,15 @@ export function Wiki() {
           <div className="spread">
             <div>
               <strong>{c.t('Fuente de análisis', 'Analysis source')}</strong>
-              <small className="muted" style={{ display: 'block' }}>{state?.source?.label || c.t('No se ha seleccionado una carpeta.', 'No folder selected.')}</small>
+              <small className="muted" style={{ display: 'block' }}>{state?.source?.kind === 'github' ? (linkedRepo?.full_name || linkedRepo?.name || c.t('Repositorio GitHub no vinculado', 'No linked GitHub repository')) : state?.source?.label || c.t('Selecciona una fuente de código.', 'Select a code source.')}</small>
             </div>
             <small className="muted">{generation ? `${generation.files_processed} ${c.t('archivos', 'files')} · ${generation.analyzer_version}` : ''}</small>
           </div>
           <div className="segmented section-space" role="group" aria-label={c.t('Origen del código', 'Code source')}>
-            <button type="button" className={state?.source?.kind !== 'github' ? 'active' : ''} disabled={busy || analyzing} onClick={chooseFolder}>
+            <button type="button" className={state?.source?.kind === 'local' ? 'active' : ''} aria-pressed={state?.source?.kind === 'local'} disabled={busy || analyzing} onClick={chooseFolder}>
               <FolderOpen size={14} aria-hidden="true" />{c.t('Carpeta local', 'Local folder')}
             </button>
-            <button type="button" className={state?.source?.kind === 'github' ? 'active' : ''} disabled={busy || analyzing || !linkedRepo} onClick={() => selectSource('github')} title={!linkedRepo ? c.t('Vincula un repositorio GitHub a este proyecto primero.', 'Link a GitHub repository to this project first.') : undefined}>
+            <button type="button" className={state?.source?.kind === 'github' ? 'active' : ''} aria-pressed={state?.source?.kind === 'github'} disabled={busy || analyzing || !linkedRepo} onClick={() => selectSource('github')} title={!linkedRepo ? c.t('Vincula un repositorio GitHub a este proyecto primero.', 'Link a GitHub repository to this project first.') : undefined}>
               {c.t('GitHub vinculado', 'Linked GitHub')}
             </button>
           </div>
@@ -170,14 +191,14 @@ export function Wiki() {
                 <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={c.t('Buscar archivos y símbolos…', 'Search files and symbols…')} aria-label={c.t('Buscar en la Wiki', 'Search Wiki')} />
               </label>
               <h3>{c.t('Índice', 'Contents')}</h3>
-              {headings.map((heading, index) => <a key={`${heading.id}-${index}`} href={`#${heading.id}`} style={{ display: 'block', padding: '4px 0 4px', paddingLeft: `${(heading.depth - 1) * 10}px` }}>{heading.title}</a>)}
+              {headings.map((heading, index) => <button type="button" className="wiki-index-link" key={index} onClick={() => documentRef.current?.querySelectorAll('h1,h2,h3')[index]?.scrollIntoView({ block: 'start' })} style={{ paddingLeft: (heading.depth - 1) * 10 + 4 }}>{heading.title}</button>)}
               <h3>{c.t('Archivos', 'Files')} · {matchingFiles.length}</h3>
               <div className="wiki-file-tree">
                 {matchingFiles.map((file) => <div key={file.path}>
-                  <button type="button" className="wiki-file-link" aria-current={selectedPath === file.path ? 'true' : undefined} onClick={() => setSelectedPath(file.path)} title={file.path}>
+                  <button type="button" className="wiki-file-link" aria-current={selectedPath === file.path ? 'true' : undefined} onClick={() => selectReference(file.path)} title={file.path}>
                     <FileCode2 size={13} aria-hidden="true"/><span>{file.path}</span>
                   </button>
-                  {file.symbols.map((symbol) => <button type="button" className="wiki-symbol-link" key={`${symbol.line}:${symbol.name}`} onClick={() => setSelectedPath(file.path)} title={`${file.path}:${symbol.line}`}>
+                  {file.symbols.map((symbol) => <button type="button" className="wiki-symbol-link" key={`${symbol.line}:${symbol.name}`} onClick={() => selectReference(file.path, symbol.line)} title={`${file.path}:${symbol.line}`}>
                     {symbol.kind} {symbol.name} <small>:{symbol.line}</small>
                   </button>)}
                 </div>)}
@@ -197,18 +218,24 @@ export function Wiki() {
                   URL.revokeObjectURL(url);
                 }}><Download size={14}/>{c.t('Exportar Markdown', 'Export Markdown')}</button>
               </div>
-              <div className="wiki-markdown">
-                <Markdown components={{ a: ({ href, children }) => {
-                  const localRef = href?.match(/^(.*?):(\d+)$/);
-                  return localRef ? <button type="button" className="wiki-code-ref" onClick={() => setSelectedPath(localRef[1])}>{children} · {localRef[1]}:{localRef[2]}</button> : <a href={href}>{children}</a>;
-                } }}>{generation.markdown}</Markdown>
+              {selectedPath && <div className="wiki-file-inspector" ref={inspectorRef}>
+                <div className="spread"><strong>{c.t('Archivo seleccionado', 'Selected file')}</strong><button type="button" className="icon-button" onClick={() => { setSelectedPath(''); setSelectedLine(null); }} aria-label={c.t('Cerrar archivo', 'Close file')}><X size={14} /></button></div>
+                <code>{selectedPath}{selectedLine !== null ? `:${selectedLine}` : ''}</code>
+                <small className="muted">{tree.find(file => file.path === selectedPath)?.language}</small>
+                <ul>{tree.find(file => file.path === selectedPath)?.symbols.map(symbol => <li key={`${symbol.line}:${symbol.name}`} className={selectedLine === symbol.line ? 'selected' : ''}>{symbol.kind} {symbol.name} · {c.t('línea', 'line')} {symbol.line}</li>)}</ul>
+              </div>}
+              <div className="wiki-markdown" ref={documentRef}>
+                <Markdown skipHtml components={{
+                  a: ({ children }) => <span>{children}</span>,
+                  img: ({ alt }) => <span>{alt ?? ''}</span>,
+                  code: ({ children, className }) => {
+                    const ref = typeof children === 'string' ? children.match(/^(.*):(\d+)$/) : null;
+                    return ref && tree.some(file => file.path === ref[1]) ? <button type="button" className="wiki-code-ref" onClick={() => selectReference(ref[1], Number(ref[2]))}>{children}</button> : <code className={className}>{children}</code>;
+                  },
+                }}>{generation.markdown}</Markdown>
               </div>
               <div className="section-space">
-                <small className="muted">{c.t('Revisión', 'Revision')}: {generation.revision} · {generation.generated_at}</small>
-                {selectedPath && <div className="wiki-reference"><FileCode2 size={13}/><code>{selectedPath}</code>
-                  <span>{tree.find((file) => file.path === selectedPath)?.language}</span>
-                  {tree.find((file) => file.path === selectedPath)?.symbols.map((symbol) => <span key={`${symbol.line}:${symbol.name}`}>{symbol.kind} {symbol.name} · {symbol.line}</span>)}
-                </div>}
+                <small className="muted analysis-revision">{c.t('Revisión', 'Revision')}: {generation.revision} · {generation.generated_at}</small>
                 {!!generation.limitations.length && <><h3>{c.t('Limitaciones', 'Limitations')}</h3><ul>{generation.limitations.map((item) => <li key={item}>{item}</li>)}</ul></>}
                 {!!generation.errors.length && <><h3>{c.t('Errores', 'Errors')}</h3><ul>{generation.errors.map((item, i) => <li key={`${i}:${item}`}>{item}</li>)}</ul></>}
               </div>
@@ -217,9 +244,9 @@ export function Wiki() {
           <style>{`
             .wiki-layout { grid-template-columns: minmax(230px, 0.32fr) minmax(0, 1fr); align-items: start; }
             .wiki-sidebar { position: sticky; top: 12px; max-height: calc(100vh - 150px); overflow: auto; }
-            .wiki-file-link,.wiki-symbol-link { display:flex; align-items:center; gap:6px; width:100%; border:0; background:transparent; text-align:left; padding:5px 2px; color:var(--foreground); cursor:pointer; }
+            .wiki-sidebar button.wiki-file-link,.wiki-sidebar button.wiki-symbol-link,.wiki-sidebar button.wiki-index-link { display:flex; justify-content:flex-start; align-items:center; gap:6px; width:100%; min-width:0; border:0; background:transparent; text-align:left; padding:5px 2px; color:hsl(var(--foreground)); cursor:pointer; overflow-wrap:anywhere; }
             .wiki-file-link span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-            .wiki-symbol-link { padding-left:20px; color:var(--muted); font-size:12px; }
+            .wiki-sidebar button.wiki-symbol-link { padding-left:20px; color:var(--muted); font-size:12px; }
             .wiki-file-link[aria-current=true] { color:var(--accent); }
             .wiki-markdown { overflow-wrap:anywhere; }
             .wiki-markdown pre { overflow:auto; padding:12px; border-radius:8px; background:var(--surface-muted, rgba(127,127,127,.12)); }
@@ -227,8 +254,8 @@ export function Wiki() {
             @media(max-width:760px) { .wiki-layout { grid-template-columns:minmax(0,1fr); } .wiki-sidebar { position:static; max-height:320px; } }
           `}</style>
         </> : <div className="module">
-          <p className="muted">{c.t('Selecciona una carpeta local para generar documentación. Las generaciones guardadas se consultan offline.', 'Choose a local folder to generate documentation. Saved generations are available offline.')}</p>
-          {state?.status === 'failed' && state.error && <p role="alert" className="error-banner">{state.error}</p>}
+          <p className="muted">{c.t('Elige una carpeta local o el repositorio GitHub vinculado y pulsa Generar Wiki. Se identificarán estructura, tecnologías, símbolos y rutas detectables; no se ejecutará el código. La documentación guardada se consulta sin conexión.', 'Choose a local folder or the linked GitHub repository and select Generate Wiki. The analyzer identifies structure, technologies, symbols and detectable routes without running code. Saved documentation is available offline.')}</p>
+
         </div>}
       </section>}
     </ProjectRequired>

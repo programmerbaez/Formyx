@@ -1,5 +1,11 @@
 # Architecture
 
+## Navegación y uso
+
+1. Seleccionar un proyecto activo del espacio de trabajo. Los enlaces de la barra lateral Wiki/Arquitectura llevan a sus rutas contextuales; las rutas antiguas redirigen al proyecto seleccionado y, sin proyecto, solicitan crearlo o seleccionarlo.
+2. **Wiki** es documentación técnica: elegir una carpeta local o el repositorio GitHub vinculado, generar, buscar archivos/símbolos y revisar referencias de línea. El índice desplaza la documentación dentro de la vista sin cambiar la ruta HashRouter. La generación puede exportarse en Markdown.
+3. **Arquitectura** es visual: carga el grafo estructural de la Wiki activa. Si no existe, muestra el requisito y un enlace a la Wiki; no muestra Inicio. Permite filtrar, seleccionar nodos, consultar relaciones y evidencia, ampliar/desplazar y exportar el grafo. La consulta GitDiagram está separada y es opcional, con consentimiento y repositorio público.
+
 ## Comportamiento implementado
 
 El comando de Architecture carga la generación Wiki activa del proyecto; si no existe, solicita generarla primero. Construye y cachea un grafo estático identificado por proyecto, revisión y engine `static-tree-v2`. Los nodos son proyecto, directorios, archivos y símbolos; las aristas sólo representan pertenencia estructural. La salida Mermaid se deriva de ese grafo. El grafo local no vuelve a analizar fuentes; la consulta externa es opcional y separada.
