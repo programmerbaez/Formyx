@@ -2,6 +2,9 @@
 
 ## Cambios sin publicar
 
+- Tablero Kanban: filtros compactos, encabezados alineados y menú de acciones por columna, selectores sin el acabado brillante nativo de Monterey, casillas planas y panel de commits que no ocupa espacio al cerrarse. Se conservan las acciones de columna, el arrastre y las alternativas de teclado.
+- Preferencias locales de commits: Rust acepta las claves de apertura y ancho por UUID de proyecto existente, valida booleanos y anchos enteros de 260 a 560 px. El panel usa un solo control de apertura; la caché puede consultarse sin volver a sincronizar. Sin cambios de esquema ni dependencias.
+
 - Corrección de empaquetado y comprobación TypeScript en macOS y Windows: el parser Mermaid usa un nombre distinto al componente visual, evitando colisiones de importación sin extensión en sistemas de archivos que ignoran mayúsculas. Prueba de regresión de rutas de módulos.
 
 - Nueva identidad Formyx (antes DevFlow): logo original de hormiga, iconos nativos macOS/Windows, título de ventana, onboarding, barra lateral, Wiki, Acerca de y documentación. Paleta violeta por defecto en claro/oscuro; las preferencias guardadas conservan su valor.

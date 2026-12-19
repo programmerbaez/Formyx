@@ -13,3 +13,30 @@ fn setup(db:&Database)->(String,String){let w=make(db,"workspaces",None,json!({"
 #[test]fn import_issue_is_idempotent(){let dir=Test::new();let db=dir.db();let (_,p)=setup(&db);db.with_connection(|c|{c.execute("INSERT INTO github_cache(id,project_id,kind,remote_key,title,state) VALUES ('g',?1,'issues','owner/repo:1','Issue','open')",[&p])?;Ok(())}).unwrap();let id=product::import_issue(&db,&p,"owner/repo:1").unwrap();assert_eq!(product::import_issue(&db,&p,"owner/repo:1").unwrap(),id);db.with_connection(|c|{c.execute("UPDATE github_cache SET title='Updated',state='closed' WHERE id='g'",[])?;Ok(())}).unwrap();product::refresh_issue(&db,&p,"owner/repo:1").unwrap();let s=product::snapshot(&db).unwrap();assert_eq!(s["tasks"][0]["status"],"completed");assert_eq!(s["tasks"][0]["title"],"Updated");}
 #[test]fn unknown_entities_and_sql_injection_are_rejected(){let dir=Test::new();let db=dir.db();assert!(product::save(&db,"workspaces; DROP TABLE tasks;",None,None,json!({"name":"x"})).is_err());let w=make(&db,"workspaces",None,json!({"name":"' OR 1=1; --"}));assert!(product::save(&db,"workspaces",Some(w),None,json!({"invalid_column":"x"})).is_err());assert!(product::snapshot(&db).is_ok());}
 #[test]fn github_sync_preferences_validate(){let dir=Test::new();let db=dir.db();product::setting(&db,"github_auto_sync","periodic").unwrap();product::setting(&db,"github_sync_interval_minutes","30").unwrap();assert!(product::setting(&db,"github_sync_interval_minutes","1").is_err());let snapshot=product::snapshot(&db).unwrap();assert_eq!(snapshot["settings"]["github_auto_sync"],"periodic");assert_eq!(snapshot["settings"]["github_sync_interval_minutes"],"30");}
+
+#[test]
+fn commit_panel_preferences_are_scoped_validated_and_persisted() {
+    let dir = Test::new();
+    let db = dir.db();
+    let (w, p) = setup(&db);
+    let other = make(&db, "projects", Some(&w), json!({"name":"Other","prefix":"OTH"}));
+    let open = format!("commits_open_{p}");
+    let width = format!("commits_width_{p}");
+    let other_open = format!("commits_open_{other}");
+    product::setting(&db, &open, "true").unwrap();
+    product::setting(&db, &width, "560").unwrap();
+    product::setting(&db, &width, "260").unwrap();
+    product::setting(&db, &other_open, "false").unwrap();
+    for value in ["259", "561", "320.5", "-1", "NaN", "+320", ""] {
+        assert!(product::setting(&db, &width, value).is_err());
+    }
+    assert!(product::setting(&db, &open, "yes").is_err());
+    assert!(product::setting(&db, "commits_open_invalid", "true").is_err());
+    assert!(product::setting(&db, &format!("commits_other_{p}"), "true").is_err());
+    assert!(product::setting(&db, &format!("commits_open_{}", uuid::Uuid::new_v4()), "true").is_err());
+    drop(db);
+    let saved = product::snapshot(&dir.db()).unwrap();
+    assert_eq!(saved["settings"][open.as_str()], "true");
+    assert_eq!(saved["settings"][width.as_str()], "260");
+    assert_eq!(saved["settings"][other_open.as_str()], "false");
+}

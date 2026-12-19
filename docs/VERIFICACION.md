@@ -2,6 +2,13 @@
 
 **Historial de verificaciones:** las cifras y limitaciones de este documento corresponden a revisiones anteriores. Para la evidencia de esta estabilización y los límites vigentes, consultar [ESTABILIZACION.md](ESTABILIZACION.md).
 
+## Corrección de tablero y panel de commits
+
+- `npm run check`, `npm run test` (16 pruebas), `npm run build:web` y `python3 tests/test_product_schema.py -v` (24 pruebas): correctos en este entorno; permanece el aviso de tamaño del bundle.
+- Se añadió una prueba Rust de persistencia, validación y separación por proyecto. No pudo ejecutarse `cargo test --locked` porque no hay toolchain Rust disponible.
+- Pendiente validar visualmente en macOS Monterey/WKWebView y Windows/WebView2. Intento de prueba Chromium local bloqueado por ausencia del ejecutable del navegador. El selector conserva opciones nativas por accesibilidad; la apariencia del menú abierto depende del sistema.
+- Prueba manual de destino: abrir/cerrar commits de dos proyectos, cambiar ancho con arrastre o flechas, reiniciar, comprobar que cada proyecto conserva su preferencia, los commits cacheados siguen visibles sin conexión y el tablero recupera su ancho cuando se cierra el panel. Comprobar filtros, menú de columna, arrastre y controles en ambos temas.
+
 ## Matriz de evidencia de seis etapas
 
 | Etapa/área | Evidencia inspeccionada | Límite / aceptación pendiente |

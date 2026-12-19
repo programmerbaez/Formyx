@@ -24,6 +24,7 @@ import {
   List,
   ListChecks,
   Map as MapIcon,
+  MoreHorizontal,
   Pencil,
   Plus,
   RotateCcw,
@@ -34,6 +35,7 @@ import {
 } from 'lucide-react';
 import { SafeMarkdown } from './MarkdownEditor';
 import { useProduct } from './context';
+import { commitPanelKeys, commitPanelWidth } from './commitPanelPreferences';
 import {
   api,
   dateNow,
@@ -745,65 +747,64 @@ function ProjectCommitsPanel({
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
-  const [width, setWidth] = useState(Number(c.data.settings[`commits_width_${projectId}`]) || 320);
+  const widthKey = commitPanelKeys(projectId).width;
+  const savedWidth = c.data.settings[widthKey];
+  const [width, setWidth] = useState(() => commitPanelWidth(savedWidth));
+  const resize = useRef<{ startX: number; startWidth: number; finalWidth: number } | null>(null);
   const [draggingWidth, setDraggingWidth] = useState(false);
   const branchRows = c.data.github_cache.filter((row) => row.project_id === projectId && row.kind === 'branches');
   const syncState = c.data.github_sync_state.find((row) => row.project_id === projectId);
   const selectedBranch = text(repo ?? undefined, 'selected_branch') || text(c.project, 'selected_branch');
   useEffect(() => {
-    setWidth(Number(c.data.settings[`commits_width_${projectId}`]) || 320);
-  }, [c.data.settings, projectId]);
+    setWidth(commitPanelWidth(savedWidth));
+  }, [savedWidth, projectId]);
   const filtered = commits.filter((commit) => {
     const linked = c.data.task_commit_links.some((link) => link.commit_id === commit.id);
     const matches = `${text(commit, 'message')} ${text(commit, 'sha')} ${text(commit, 'author_name')}`.toLowerCase().includes(query.toLowerCase());
     return matches && (!selectedBranch || text(commit, 'branch') === selectedBranch) && (!author || text(commit, 'author_name') === author) && (!date || text(commit, 'committed_at').startsWith(date)) && (filter === 'all' || (filter === 'linked' ? linked : !linked));
   });
-  const toggle = (next: boolean) => {
-    onOpenChange(next);
-    void c.set(`commits_open_${projectId}`, String(next));
+  const saveWidth = (next: number) => {
+    setWidth(next);
+    void c.set(widthKey, String(next));
   };
-
-  const startResize = (event: React.PointerEvent) => {
-    event.preventDefault();
-    const startX = event.clientX;
-    const startWidth = width;
-    let finalWidth = width;
-    setDraggingWidth(true);
-    const move = (moveEvent: PointerEvent) => {
-      finalWidth = Math.max(260, Math.min(560, startWidth + startX - moveEvent.clientX));
-      setWidth(finalWidth);
-    };
-    const end = () => {
-      setDraggingWidth(false);
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', end);
-      void c.set(`commits_width_${projectId}`, String(finalWidth));
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', end, { once: true });
+  const endResize = (event: React.PointerEvent<HTMLDivElement>, cancelled = false) => {
+    if (!resize.current) return;
+    const { finalWidth, startWidth } = resize.current;
+    resize.current = null;
+    setDraggingWidth(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    if (cancelled) setWidth(startWidth);
+    else if (finalWidth !== startWidth) saveWidth(finalWidth);
   };
 
   return (
     <>
-      {!standalone && <button type="button" className="ghost-btn commits-toggle" aria-expanded={open} onClick={() => toggle(!open)}>
-        <GitCommit size={14} /> {c.t('Commits', 'Commits')}
-        {commits.length > 0 && <span className="kanban-count">{commits.length}</span>}
-      </button>}
       {open && (
         <aside className={`project-commits-panel ${standalone ? 'standalone' : ''} ${draggingWidth ? 'resizing' : ''}`} style={{ width: standalone ? '100%' : width }} aria-label={c.t('Commits del proyecto', 'Project commits')}>
-          {!standalone && <div className="commits-resize-handle" role="separator" aria-orientation="vertical" aria-label={c.t('Cambiar ancho del panel', 'Resize commits panel')} tabIndex={0} onKeyDown={(event) => {
+          {!standalone && <div className="commits-resize-handle" role="separator" aria-orientation="vertical" aria-valuemin={260} aria-valuemax={560} aria-valuenow={width} aria-label={c.t('Cambiar ancho del panel', 'Resize commits panel')} tabIndex={0} onKeyDown={(event) => {
             if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
             event.preventDefault();
-            const next = Math.max(260, Math.min(560, width + (event.key === 'ArrowLeft' ? 16 : -16)));
+            if (!c.busy) saveWidth(commitPanelWidth(width + (event.key === 'ArrowLeft' ? 16 : -16)));
+          }} onPointerDown={(event) => {
+            if (c.busy || event.button !== 0) return;
+            event.preventDefault();
+            event.currentTarget.setPointerCapture(event.pointerId);
+            // Use the rendered width in case the viewport caps the stored width.
+            const startWidth = Math.round(event.currentTarget.parentElement?.getBoundingClientRect().width ?? width);
+            resize.current = { startX: event.clientX, startWidth, finalWidth: startWidth };
+            setDraggingWidth(true);
+          }} onPointerMove={(event) => {
+            if (!resize.current) return;
+            const next = commitPanelWidth(resize.current.startWidth + resize.current.startX - event.clientX);
+            resize.current.finalWidth = next;
             setWidth(next);
-            void c.set(`commits_width_${projectId}`, String(next));
-          }} onPointerDown={startResize} />}
+          }} onPointerUp={(event) => endResize(event)} onPointerCancel={(event) => endResize(event, true)} onLostPointerCapture={(event) => endResize(event, true)} /> }
           <div className="spread">
             <div>
               <strong>{c.t('Commits', 'Commits')}</strong>
               <small className="muted" style={{ display: 'block' }}>{text(repo ?? undefined, 'full_name') || text(c.project, 'repository_url') || c.t('Sin repositorio', 'No repository')}</small>
             </div>
-             {!standalone && <button type="button" className="icon-button" aria-label={c.t('Cerrar commits', 'Close commits')} onClick={() => toggle(false)}><X size={15} /></button>}
+             {!standalone && <button type="button" className="icon-button" aria-label={c.t('Cerrar commits', 'Close commits')} disabled={c.busy} onClick={() => onOpenChange(false)}><X size={15} /></button>}
           </div>
           <div className="commits-panel-meta">
             <span>{text(repo ?? undefined, 'selected_branch') || text(c.project, 'selected_branch') || c.t('Rama no seleccionada', 'No branch selected')}</span>
@@ -837,7 +838,7 @@ function ProjectCommitsPanel({
               setPage(1);
             }, c.t('Commits sincronizados', 'Commits synchronized'))}>{c.t('Sincronizar', 'Sync')}</button>
           </div>
-          {!c.project?.repository_url ? (
+          {!repo && !c.project?.repository_url && !commits.length ? (
             <p className="muted">{c.t('Vincula un repositorio en la configuración del proyecto para consultar commits.', 'Link a repository in project settings to view commits.')}</p>
           ) : filtered.length ? (
             <div className="commits-panel-list">
@@ -929,11 +930,31 @@ export function Tasks({ board = false }: { board?: boolean }) {
   const [columnDrag, setColumnDrag] = useState('');
   const [commitTarget, setCommitTarget] = useState('');
   const boardRef = useRef<HTMLDivElement>(null);
-  const [commitsOpen, setCommitsOpen] = useState(false);
+  const projectId = c.project?.id ?? '';
+  const openKey = commitPanelKeys(projectId).open;
+  const savedOpen = c.data.settings[openKey] === 'true';
+  const [commitsOpen, setCommitsOpen] = useState(savedOpen);
+  const [columnMenu, setColumnMenu] = useState('');
+  const commitCount = c.data.github_commits.filter((row) => row.project_id === projectId).length;
 
   useEffect(() => {
-    setCommitsOpen(c.data.settings[`commits_open_${c.project?.id ?? ''}`] === 'true');
-  }, [c.data.settings, c.project?.id]);
+    setCommitsOpen(savedOpen);
+    setColumnMenu('');
+  }, [savedOpen, projectId]);
+
+  function changeCommitsOpen(next: boolean) {
+    if (!projectId || c.busy) return;
+    setCommitsOpen(next);
+    void c.set(openKey, String(next));
+  }
+
+  useEffect(() => {
+    const close = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('[data-column-menu]')) setColumnMenu('');
+    };
+    window.addEventListener('pointerdown', close);
+    return () => window.removeEventListener('pointerdown', close);
+  }, []);
 
   useEffect(() => {
     const cancel = (event: KeyboardEvent) => {
@@ -943,6 +964,7 @@ export function Tasks({ board = false }: { board?: boolean }) {
         setDragBefore('');
         setColumnDrag('');
         setCommitTarget('');
+        setColumnMenu('');
       }
     };
     window.addEventListener('keydown', cancel);
@@ -1097,10 +1119,7 @@ export function Tasks({ board = false }: { board?: boolean }) {
         extra={
           c.project ? (
             <div className="actions">
-            {board && <button type="button" className={commitsOpen ? 'primary' : 'ghost-btn'} aria-expanded={commitsOpen} onClick={() => {
-              setCommitsOpen((open) => !open);
-              void c.set(`commits_open_${c.project?.id ?? ''}`, String(!commitsOpen));
-            }}><GitCommit size={14} />{c.t('Commits', 'Commits')}</button>}
+            {board && <button type="button" className={`commits-trigger ${commitsOpen ? 'selected' : ''}`} aria-expanded={commitsOpen} disabled={c.busy} onClick={() => changeCommitsOpen(!commitsOpen)}><GitCommit size={14} />{c.t('Commits', 'Commits')}<span className="kanban-count">{commitCount}</span></button>}
             <div className="segmented" role="group" aria-label={c.t('Vista de tareas', 'Task view')}>
               <button
                 type="button"
@@ -1130,7 +1149,7 @@ export function Tasks({ board = false }: { board?: boolean }) {
       />
 
       <ProjectRequired>
-        <div className="filter-panel">
+        <div className="filter-panel task-filters">
           <div className="toolbar">
             <input
               placeholder={c.t('Buscar por clave, título o descripción…', 'Search by key, title or description…')}
@@ -1243,12 +1262,8 @@ export function Tasks({ board = false }: { board?: boolean }) {
                 return (
                   <section
                     key={column.id}
-                          draggable={!c.busy}
                     onDragStart={(e) => {
-                      if (!(e.target as HTMLElement).closest('.column-drag-handle')) {
-                        e.preventDefault();
-                        return;
-                      }
+                      if (!(e.target as HTMLElement).closest('.column-drag-handle')) return;
                       setColumnDrag(column.id);
                       e.dataTransfer.effectAllowed = 'move';
                       e.dataTransfer.setData('application/x-devflow-column', column.id);
@@ -1269,7 +1284,7 @@ export function Tasks({ board = false }: { board?: boolean }) {
                       else if (transfer.startsWith('task:')) moveToColumn(transfer.slice(5), column.id);
                     }}
                     onDragEnd={() => setColumnDrag('')}
-                    className={`kanban-lane ${dragLane === column.id ? 'drag-over' : ''}`}
+                    className={`kanban-lane ${collapsed ? 'collapsed' : ''} ${dragLane === column.id ? 'drag-over' : ''}`}
                     onDragLeave={(e) => {
                       if (!e.currentTarget.contains(e.relatedTarget as Node)) {
                         setDragLane('');
@@ -1278,29 +1293,30 @@ export function Tasks({ board = false }: { board?: boolean }) {
                     }}
                   >
                     <div className="kanban-lane-header">
-                      <button type="button" className="column-drag-handle icon-button" draggable title={c.t('Arrastrar para reordenar columna', 'Drag to reorder column')} aria-label={`${c.t('Reordenar columna', 'Reorder column')} ${column.name}`}><GripVertical size={14} /></button>
+                      <button type="button" className="column-drag-handle icon-button" draggable={!c.busy} title={c.t('Arrastrar para reordenar columna', 'Drag to reorder column')} aria-label={`${c.t('Reordenar columna', 'Reorder column')} ${column.name}`}><GripVertical size={14} /></button>
                       <div className="kanban-lane-title">
                         <span className="pill-dot" style={{ background: text(column, 'color') || STATUS_DOT_COLOR[text(column, 'category') || ''] || '#64748b' }} />
-                        <span>{column.name}</span>
+                        <span className="lane-name" title={text(column, 'name')}>{column.name}</span>
                         <span className="kanban-count">{laneRows.length}</span>
                       </div>
-                      <div className="actions compact">
-                        {columns.indexOf(column) > 0 && <button type="button" aria-label={`${c.t('Mover columna a la izquierda', 'Move column left')}: ${column.name}`} title={c.t('Mover a la izquierda', 'Move left')} onClick={() => reorderColumns(column.id, columns[columns.indexOf(column) - 1].id)}><ArrowLeft size={13} /></button>}
-                        {columns.indexOf(column) < columns.length - 1 && <button type="button" aria-label={`${c.t('Mover columna a la derecha', 'Move column right')}: ${column.name}`} title={c.t('Mover a la derecha', 'Move right')} onClick={() => reorderColumns(column.id, columns[columns.indexOf(column) + 1].id)}><ArrowRight size={13} /></button>}
-                        <button type="button" title={collapsed ? c.t('Expandir', 'Expand') : c.t('Contraer', 'Collapse')} onClick={() => setCollapsedColumns((prev) => collapsed ? prev.filter((id) => id !== column.id) : [...prev, column.id])}>{collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</button>
-                        <button type="button" title={c.t('Editar columna', 'Edit column')} onClick={() => c.edit({ table: 'project_columns', row: column })}><Pencil size={13} /></button>
-                        <button type="button" title={c.t('Duplicar columna', 'Duplicate column')} onClick={() => void c.run(() => api('duplicate_column', { id: column.id }))}><Layers size={13} /></button>
-                        <button type="button" title={c.t('Archivar columna', 'Archive column')} onClick={() => void c.run(() => api('save_entity', { table: 'project_columns', id: column.id, scope: null, values: { archived_at: dateNow() } }))}><Archive size={13} /></button>
-                        <button type="button" className="danger" title={c.t('Eliminar columna', 'Delete column')} onClick={() => {
-                          const targets = columns.filter((item) => item.id !== column.id);
-                          if (!targets.length) { window.alert(c.t('Crea otra columna antes de eliminar esta.', 'Create another column before deleting this one.')); return; }
-                          const target = window.prompt(`${c.t('Escribe el nombre de la columna de destino para trasladar sus tareas:', 'Enter the target column name to transfer its tasks:')} ${targets.map((item) => item.name).join(', ')}`, text(targets[0], 'name'));
-                          const selected = targets.find((item) => item.name === target);
-                          if (selected && window.confirm(c.t('Eliminar columna y trasladar sus tareas a la columna elegida?', 'Delete this column and transfer its tasks to the selected column?'))) void c.run(() => api('delete_column_with_transfer', { id: column.id, targetColumnId: selected.id }));
-                        }}><Trash2 size={13} /></button>
-                        <button type="button" className="icon-button" aria-label={`${c.t('Añadir tarea en', 'Add task in')} ${column.name}`} onClick={() => c.edit({ table: 'tasks', defaults: { column_id: column.id } })}><Plus size={15} /></button>
-                      </div>
+                      <button type="button" className="icon-button" aria-label={`${c.t('Añadir tarea en', 'Add task in')} ${column.name}`} disabled={c.busy} onClick={() => c.edit({ table: 'tasks', defaults: { column_id: column.id } })}><Plus size={15} /></button>
+                      <button type="button" data-column-menu className="icon-button" aria-expanded={columnMenu === column.id} aria-label={`${c.t('Opciones de columna', 'Column options')}: ${column.name}`} onClick={() => setColumnMenu((current) => current === column.id ? '' : column.id)}><MoreHorizontal size={17} /></button>
                     </div>
+                    {columnMenu === column.id && <div className="column-menu" data-column-menu onClick={() => setColumnMenu('')}>
+                      {columns.indexOf(column) > 0 && <button type="button" disabled={c.busy} onClick={() => reorderColumns(column.id, columns[columns.indexOf(column) - 1].id)}><ArrowLeft size={14} />{c.t('Mover a la izquierda', 'Move left')}</button>}
+                      {columns.indexOf(column) < columns.length - 1 && <button type="button" disabled={c.busy} onClick={() => reorderColumns(column.id, columns[columns.indexOf(column) + 1].id)}><ArrowRight size={14} />{c.t('Mover a la derecha', 'Move right')}</button>}
+                      <button type="button" onClick={() => setCollapsedColumns((prev) => collapsed ? prev.filter((id) => id !== column.id) : [...prev, column.id])}>{collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}{collapsed ? c.t('Expandir', 'Expand') : c.t('Contraer', 'Collapse')}</button>
+                      <button type="button" disabled={c.busy} onClick={() => c.edit({ table: 'project_columns', row: column })}><Pencil size={14} />{c.t('Editar columna', 'Edit column')}</button>
+                      <button type="button" disabled={c.busy} onClick={() => void c.run(() => api('duplicate_column', { id: column.id }))}><Layers size={14} />{c.t('Duplicar columna', 'Duplicate column')}</button>
+                      <button type="button" disabled={c.busy} onClick={() => void c.run(() => api('save_entity', { table: 'project_columns', id: column.id, scope: null, values: { archived_at: dateNow() } }))}><Archive size={14} />{c.t('Archivar columna', 'Archive column')}</button>
+                      <button type="button" className="danger" disabled={c.busy} onClick={() => {
+                        const targets = columns.filter((item) => item.id !== column.id);
+                        if (!targets.length) { window.alert(c.t('Crea otra columna antes de eliminar esta.', 'Create another column before deleting this one.')); return; }
+                        const target = window.prompt(`${c.t('Escribe el nombre de la columna de destino para trasladar sus tareas:', 'Enter the target column name to transfer its tasks:')} ${targets.map((item) => item.name).join(', ')}`, text(targets[0], 'name'));
+                        const selected = targets.find((item) => item.name === target);
+                        if (selected && window.confirm(c.t('Eliminar columna y trasladar sus tareas a la columna elegida?', 'Delete this column and transfer its tasks to the selected column?'))) void c.run(() => api('delete_column_with_transfer', { id: column.id, targetColumnId: selected.id }));
+                      }}><Trash2 size={14} />{c.t('Eliminar columna', 'Delete column')}</button>
+                    </div>}
 
                     {!collapsed && laneRows.map((t) => {
                       const assignee = t.assignee_id ? memberById.get(text(t, 'assignee_id')) : undefined;
@@ -1339,6 +1355,10 @@ export function Tasks({ board = false }: { board?: boolean }) {
                             e.preventDefault();
                             e.stopPropagation();
                             const transfer = e.dataTransfer.getData('text/plain');
+                            if (transfer.startsWith('column:')) {
+                              reorderColumns(transfer.slice(7), column.id);
+                              return;
+                            }
                             const commitId = e.dataTransfer.getData('application/x-devflow-commit') || (transfer.startsWith('commit:') ? transfer.slice(7) : '');
                             if (commitId) {
                               setCommitTarget('');
@@ -1409,16 +1429,16 @@ export function Tasks({ board = false }: { board?: boolean }) {
                     })}
 
                     {!collapsed && !laneRows.length && (
-                      <div className="kanban-empty-drop">
-                        {c.t('Arrastra aquí o pulsa +', 'Drag here or press +')}
-                      </div>
+                      <button type="button" className="kanban-empty-drop" disabled={c.busy} onClick={() => c.edit({ table: 'tasks', defaults: { column_id: column.id } })}>
+                        <Plus size={14} />{c.t('Añadir tarea', 'Add task')}
+                      </button>
                     )}
                   </section>
                 );
               })}
-            <button type="button" className="ghost-btn" onClick={() => c.project && c.edit({ table: 'project_columns', defaults: { project_id: c.project.id } })}><Plus size={14} />{c.t('Añadir columna', 'Add column')}</button>
+            <button type="button" className="ghost-btn add-column" aria-label={c.t('Añadir columna', 'Add column')} title={c.t('Añadir columna', 'Add column')} onClick={() => c.project && c.edit({ table: 'project_columns', defaults: { project_id: c.project.id } })}><Plus size={16} /></button>
           </div>
-          <ProjectCommitsPanel key={c.project?.id} open={commitsOpen} onOpenChange={setCommitsOpen} />
+          <ProjectCommitsPanel key={c.project?.id} open={commitsOpen} onOpenChange={changeCommitsOpen} />
           </div>
         ) : grouped && !status ? (
           <div>

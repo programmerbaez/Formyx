@@ -1691,6 +1691,10 @@ pub fn set_labels(db: &Database, id: &str, labels: Vec<String>) -> AppResult<()>
 }
 
 pub fn setting(db: &Database, key: &str, value: &str) -> AppResult<()> {
+    // Only these two scoped preference families are accepted, not arbitrary keys.
+    let panel_project = key
+        .strip_prefix("commits_open_")
+        .or_else(|| key.strip_prefix("commits_width_"));
     let valid = match key {
         "theme" => ["light", "dark", "system"].contains(&value),
         "language" => ["es", "en"].contains(&value),
@@ -1700,12 +1704,31 @@ pub fn setting(db: &Database, key: &str, value: &str) -> AppResult<()> {
         "accent" => sql_value("color", &json!(value)).is_ok(),
         "github_auto_sync" => ["manual", "on_open", "periodic"].contains(&value),
         "github_sync_interval_minutes" => ["15", "30", "60", "180", "360"].contains(&value),
-        _ => false,
+        _ => panel_project.is_some_and(|id| {
+            uuid::Uuid::parse_str(id).is_ok()
+                && if key.starts_with("commits_open_") {
+                    ["true", "false"].contains(&value)
+                } else {
+                    value.parse::<u16>().is_ok_and(|width| {
+                        (260..=560).contains(&width) && value == width.to_string()
+                    })
+                }
+        }),
     };
     if !valid {
         return Err(invalid("Preferencia inválida."));
     }
     db.with_connection(|c| {
+        if let Some(id) = panel_project {
+            let exists: bool = c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM projects WHERE id=?1)",
+                [id],
+                |row| row.get(0),
+            )?;
+            if !exists {
+                return Err(invalid("Proyecto de la preferencia no encontrado."));
+            }
+        }
         c.execute(
             &format!(
                 "INSERT INTO app_settings(key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at={NOW}"
