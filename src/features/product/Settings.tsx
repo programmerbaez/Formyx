@@ -506,6 +506,9 @@ export function GitHub({
   const [repoVisibility, setRepoVisibility] = useState('');
   const [selectedRepos, setSelectedRepos] = useState<number[]>([]);
   const [importing, setImporting] = useState<number[]>([]);
+  const [importBatch, setImportBatch] = useState(false);
+  const [importHistory, setImportHistory] = useState(false);
+  const batchLock = useRef(false);
   const importInFlight = useRef(new Set<number>());
   const [, setImportCancelled] = useState(false);
   const importCancelledRef = useRef(false);
@@ -546,39 +549,62 @@ export function GitHub({
   }, [syncOperations, refresh]);
   const loadRepoPage = async (page: number, reset = false) => {
     const data = await api<RepoPage>('github_repos_page', { page });
-    setRepos((existing) => reset ? data.repos : [...existing, ...data.repos]);
+    setRepos((existing) => Array.from(new Map([...(reset ? [] : existing), ...data.repos].map((r) => [r.id, r])).values()));
     setRepoPage(page);
     setRepoHasMore(data.has_more);
   };
   const importRepos = async (ids: number[]) => {
+    if (batchLock.current || !c.workspace) return;
+    batchLock.current = true;
+    setImportBatch(true);
     importCancelledRef.current = false;
     setImportCancelled(false);
-    for (const id of Array.from(new Set(ids))) {
-      if (importCancelledRef.current) break;
-      if (importInFlight.current.has(id)) continue;
-      const item = repos.find((r) => r.id === id);
-      if (!item || item.imported) continue;
-      importInFlight.current.add(id);
-      setImporting((active) => [...active, id]);
-      setImportResults((current) => { const next = { ...current }; delete next[id]; return next; });
-      try {
-        const imported = await api<{ project_id: string; created: boolean }>('github_import_repo', {
-          repository: item,
-          workspaceId: c.workspace?.id,
-        });
-        setRepos((current) => current.map((r) => r.id === id ? { ...r, imported: true, project_id: imported.project_id } : r));
-        try {
-          await runSync('github_sync_project', { project: imported.project_id });
-          setImportResults((current) => ({ ...current, [id]: { message: c.t('Importado y sincronizado', 'Imported and synced'), syncPending: false } }));
-        } catch (e) {
-          setImportResults((current) => ({ ...current, [id]: { message: `${c.t('Importado; sincronización pendiente', 'Imported; sync pending')}: ${String(e)}`, syncPending: true } }));
+    const workspaceId = c.workspace.id;
+    const items = new Map(repos.map((r) => [r.id, r]));
+    const pending: { id: number; projectId: string }[] = [];
+    try {
+      // Local projects first: do not block import behind commit, issue or branch downloads.
+      for (const id of new Set(ids)) {
+        if (importCancelledRef.current) break;
+        const item = items.get(id);
+        if (!item) continue;
+        if (item.imported && item.project_id && importResults[id]?.syncPending) {
+          pending.push({ id, projectId: item.project_id });
+          continue;
         }
-      } catch (e) {
-        setImportResults((current) => ({ ...current, [id]: { message: String(e), syncPending: false } }));
-      } finally {
-        importInFlight.current.delete(id);
-        setImporting((active) => active.filter((key) => key !== id));
+        if (item.imported) continue;
+        importInFlight.current.add(id);
+        setImporting([id]);
+        try {
+          const imported = await api<{ project_id: string; created: boolean }>('github_import_repo', { repository: item, workspaceId });
+          setRepos((current) => current.map((r) => r.id === id ? { ...r, imported: true, project_id: imported.project_id } : r));
+          setSelectedRepos((current) => current.filter((key) => key !== id));
+          pending.push({ id, projectId: imported.project_id });
+          setImportResults((current) => ({ ...current, [id]: { message: c.t('Proyecto creado; historial pendiente', 'Project created; history pending'), syncPending: true } }));
+        } catch (e) {
+          setImportResults((current) => ({ ...current, [id]: { message: String(e), syncPending: false } }));
+        } finally {
+          importInFlight.current.delete(id);
+        }
       }
+      await refresh();
+      // Existing projects provide an explicit retry even when initial history download is disabled.
+      for (const item of pending) {
+        if (importCancelledRef.current) break;
+        if (!importHistory && !items.get(item.id)?.imported) continue;
+        setImporting([item.id]);
+        try {
+          await api('github_sync_project', { project: item.projectId });
+          setImportResults((current) => ({ ...current, [item.id]: { message: c.t('Importado y sincronizado', 'Imported and synced'), syncPending: false } }));
+        } catch (e) {
+          setImportResults((current) => ({ ...current, [item.id]: { message: `${c.t('Historial pendiente', 'History pending')}: ${String(e)}`, syncPending: true } }));
+        }
+      }
+      if (pending.length) await refresh();
+    } finally {
+      setImporting([]);
+      setImportBatch(false);
+      batchLock.current = false;
     }
   };
   const filteredRepos = repos.filter((r) =>
@@ -765,18 +791,19 @@ export function GitHub({
             <select aria-label={c.t('Lenguaje', 'Language')} value={repoLanguage} onChange={(e) => setRepoLanguage(e.target.value)}><option value="">{c.t('Todos los lenguajes', 'All languages')}</option>{Array.from(new Set(repos.map((r) => r.language).filter(Boolean))).map((language) => <option key={language!}>{language}</option>)}</select>
             <select aria-label={c.t('Visibilidad', 'Visibility')} value={repoVisibility} onChange={(e) => setRepoVisibility(e.target.value)}><option value="">{c.t('Toda visibilidad', 'All visibility')}</option><option value="public">{c.t('Público', 'Public')}</option><option value="private">{c.t('Privado', 'Private')}</option><option value="internal">{c.t('Interno', 'Internal')}</option></select>
           </div>
-          {!!filteredRepos.length && <label className="inline-check"><input type="checkbox" checked={filteredRepos.filter((r) => !r.imported).every((r) => selectedRepos.includes(r.id))} onChange={(e) => setSelectedRepos((ids) => e.target.checked ? Array.from(new Set([...ids, ...filteredRepos.filter((r) => !r.imported).map((r) => r.id)])) : ids.filter((id) => !filteredRepos.some((r) => r.id === id)))} />{c.t('Seleccionar/deseleccionar todos los visibles', 'Select/deselect all visible')}</label>}
+          {filteredRepos.some((r) => !r.imported) && <label className="inline-check"><input type="checkbox" checked={filteredRepos.filter((r) => !r.imported).every((r) => selectedRepos.includes(r.id))} onChange={(e) => setSelectedRepos((ids) => e.target.checked ? Array.from(new Set([...ids, ...filteredRepos.filter((r) => !r.imported).map((r) => r.id)])) : ids.filter((id) => !filteredRepos.some((r) => r.id === id)))} />{c.t('Seleccionar/deseleccionar todos los visibles', 'Select/deselect all visible')}</label>}
           <p className="muted">{selectedRepos.length} {c.t('seleccionados', 'selected')} · {importing.length} {c.t('en progreso', 'in progress')}</p>
-          <button className="primary" type="button" disabled={!selectedRepos.some((id) => !repos.find((r) => r.id === id)?.imported) || !c.workspace || importing.length > 0} onClick={() => void importRepos(selectedRepos)}>{c.t('Importar seleccionados', 'Import selected')}</button>
-          {!!importing.length && <button type="button" onClick={() => { importCancelledRef.current = true; setImportCancelled(true); }}>{c.t('Cancelar importación', 'Cancel import')}</button>}
+          <button className="primary" type="button" disabled={!selectedRepos.some((id) => repos.some((r) => r.id === id && !r.imported)) || !c.workspace || importBatch} onClick={() => void importRepos(selectedRepos)}>{c.t('Importar seleccionados', 'Import selected')}</button>
+          <label className="inline-check"><input type="checkbox" checked={importHistory} disabled={importBatch} onChange={(e) => setImportHistory(e.target.checked)} />{c.t('Descargar historial después de importar', 'Download history after importing')}</label>
+          {importBatch && <button type="button" onClick={() => { importCancelledRef.current = true; setImportCancelled(true); }}>{c.t('Cancelar importación', 'Cancel import')}</button>}
           {Object.entries(importResults).map(([id, result]) => {
             const repoId = Number(id);
             const item = repos.find((r) => r.id === repoId);
-            return item && <div className="record-row" key={`result-${id}`} role="status"><span>{item.name}: {result.message}</span>{!item.imported ? <button type="button" disabled={importing.includes(repoId)} onClick={() => void importRepos([repoId])}>{c.t('Reintentar', 'Retry')}</button> : result.syncPending && <button type="button" disabled={importing.includes(repoId)} onClick={() => void importRepos([repoId])}>{c.t('Reintentar sincronización', 'Retry sync')}</button>}</div>;
+            return item && <div className="record-row" key={`result-${id}`} role="status"><span>{item.name}: {result.message}</span>{!item.imported ? <button type="button" disabled={importBatch} onClick={() => void importRepos([repoId])}>{c.t('Reintentar', 'Retry')}</button> : result.syncPending && <button type="button" disabled={importBatch} onClick={() => void importRepos([repoId])}>{c.t('Reintentar sincronización', 'Retry sync')}</button>}</div>;
           })}
           {filteredRepos.map((r) => (
             <div className="record-row" key={r.id}>
-              <label className="inline-check"><input type="checkbox" checked={selectedRepos.includes(r.id)} disabled={r.imported || importing.includes(r.id)} onChange={(e) => setSelectedRepos((ids) => e.target.checked ? Array.from(new Set([...ids, r.id])) : ids.filter((id) => id !== r.id))} />{r.name}</label>
+              <label className="inline-check"><input type="checkbox" checked={selectedRepos.includes(r.id)} disabled={r.imported || importBatch} onChange={(e) => setSelectedRepos((ids) => e.target.checked ? Array.from(new Set([...ids, r.id])) : ids.filter((id) => id !== r.id))} />{r.name}</label>
               <span className="pill">{r.visibility || (r.private ? 'private' : 'public')}</span>
               {r.language && <span className="pill">{r.language}</span>}
               {r.imported && <StatusBadge value="completed" />}

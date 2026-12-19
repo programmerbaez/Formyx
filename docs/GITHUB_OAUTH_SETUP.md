@@ -4,7 +4,7 @@
 
 La GitHub App oficial existente de DevFlow (utilizada por Formyx) tiene App ID `6225382` y Client ID público `Iv23lincGUt8C6F0BAJY`. OAuth usa el **Client ID**, no el App ID. En la configuración de la App, habilita **Device Flow**. No se necesita un client secret en la aplicación. Configura permisos de repositorio y de cuenta estrictamente según los datos de lectura que se utilizarán. Autorizar la cuenta no instala la App: para repositorios privados, instala la App en la cuenta u organización y selecciona los repositorios permitidos. La organización puede requerir aprobación. Projects v2 puede necesitar permisos adicionales de Projects.
 
-No habilites permisos de escritura para el alcance actual. Revisa las políticas y permisos vigentes de GitHub al registrar la App.
+Para importación y consulta exclusivamente, conserva permisos de lectura. Para colaboración optativa, habilita Contents: Read and write y acepta el cambio de permisos de la instalación. La aplicación solo escribe al destino privado explícitamente autorizado; la gestión de invitaciones se realiza en GitHub. Consulta [Colaboración privada](TEAM_SYNC.md).
 
 ## Incluir el Client ID al compilar
 

@@ -215,6 +215,23 @@ export function App() {
   }, [loaded, login, syncMode, syncInterval, syncAllInBackground]);
 
   useEffect(() => {
+    if (!loaded || !login || githubSessionStatus !== 'valid') return;
+    let running = false;
+    const sync = async () => {
+      if (running) return;
+      running = true;
+      try {
+        const changed = await api<number>('team_sync_all');
+        if (changed) await refresh();
+      } catch { /* local data remains available; project status records errors */ }
+      finally { running = false; }
+    };
+    void sync();
+    const timer = window.setInterval(() => void sync(), 120_000);
+    return () => window.clearInterval(timer);
+  }, [loaded, login, githubSessionStatus, refresh]);
+
+  useEffect(() => {
     const theme = data.settings.theme ?? 'system';
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () =>

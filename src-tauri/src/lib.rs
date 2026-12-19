@@ -6,6 +6,7 @@ pub mod domain;
 pub mod errors;
 pub mod github;
 pub mod product;
+pub mod team_sync;
 pub mod repositories;
 pub mod services;
 pub mod wiki;
@@ -24,6 +25,13 @@ pub fn run() -> tauri::Result<()> {
         })
         .invoke_handler(tauri::generate_handler![
             commands::database_info,
+            team_sync::team_configure,
+            team_sync::team_status,
+            team_sync::team_toggle,
+            team_sync::team_member,
+            team_sync::team_open,
+            team_sync::team_sync_now,
+            team_sync::team_sync_all,
             commands::snapshot,
             commands::save_entity,
             commands::delete_entity,

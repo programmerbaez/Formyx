@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-pub const SCHEMA_VERSION: i64 = 8;
+pub const SCHEMA_VERSION: i64 = 9;
 const INITIAL: &str = include_str!("../../migrations/001_initial.sql");
 const SECOND: &str = include_str!("../../migrations/002_productivity.sql");
 const THIRD: &str = include_str!("../../migrations/003_dynamic_boards_github.sql");
@@ -14,6 +14,7 @@ const FOURTH: &str = include_str!("../../migrations/004_github_repo_import.sql")
 const FIFTH: &str = include_str!("../../migrations/005_wiki.sql");
 const SIXTH: &str = include_str!("../../migrations/006_wiki_runs.sql");
 const SEVENTH: &str = include_str!("../../migrations/007_architecture.sql");
+const NINTH: &str = include_str!("../../migrations/009_team_sync.sql");
 const EIGHTH: &str = include_str!("../../migrations/008_analysis_providers.sql");
 
 /// Selects the stable product directory, preserving all competing databases.
@@ -445,7 +446,8 @@ fn migrate(conn: &mut Connection, path: &Path) -> AppResult<()> {
         | [1, 2, 3, 4, 5]
         | [1, 2, 3, 4, 5, 6]
         | [1, 2, 3, 4, 5, 6, 7]
-        | [1, 2, 3, 4, 5, 6, 7, 8] => {}
+        | [1, 2, 3, 4, 5, 6, 7, 8]
+        | [1, 2, 3, 4, 5, 6, 7, 8, 9] => {}
         _ => {
             return Err(AppError::new(
                 "schema_version",
@@ -461,7 +463,7 @@ fn migrate(conn: &mut Connection, path: &Path) -> AppResult<()> {
     } else {
         tx
     };
-    for (version, sql) in [(2, SECOND), (3, THIRD), (4, FOURTH), (5, FIFTH), (6, SIXTH), (7, SEVENTH), (8, EIGHTH)] {
+    for (version, sql) in [(2, SECOND), (3, THIRD), (4, FOURTH), (5, FIFTH), (6, SIXTH), (7, SEVENTH), (8, EIGHTH), (9, NINTH)] {
         if version > applied {
             tx.execute_batch(sql)?;
             tx.execute("INSERT INTO schema_migrations(version) VALUES (?1)", [version])?;

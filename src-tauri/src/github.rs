@@ -1446,6 +1446,7 @@ pub async fn github_import_repo(db: tauri::State<'_, Database>, session: tauri::
             params![project_id, workspace_id, title, prefix, description, url, branch])?;
         tx.execute("INSERT INTO github_repositories(id,project_id,owner,name,full_name,url,description,is_private,default_branch,selected_branch,github_id,language,visibility,license,created_at,remote_updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?9,?10,?11,?12,?13,?14,?15)",
             params![domain::new_id(), project_id, owner, name, full, url, description, meta["private"].as_bool().unwrap_or(false) as i32, branch, github_id, meta["language"].as_str(), meta["visibility"].as_str(), meta["license"]["spdx_id"].as_str(), meta["created_at"].as_str(), meta["pushed_at"].as_str()])?;
+        tx.execute("INSERT INTO project_sequences(project_id) VALUES (?1)", [&project_id])?;
         for (index, (column, category)) in [("Pending", "pending"), ("In Development", "active"), ("Review", "custom"), ("Done", "completed")].iter().enumerate() {
             tx.execute("INSERT INTO project_columns(id,project_id,name,color,position,category) VALUES (?1,?2,?3,'#635bff',?4,?5)", params![domain::new_id(), project_id, column, index as i64, category])?;
         }

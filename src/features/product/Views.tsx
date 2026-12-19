@@ -33,6 +33,7 @@ import {
   Workflow,
   X,
 } from 'lucide-react';
+import { TeamSync } from './TeamSync';
 import { SafeMarkdown } from './MarkdownEditor';
 import { useProduct } from './context';
 import { commitPanelKeys, commitPanelWidth } from './commitPanelPreferences';
@@ -710,6 +711,7 @@ export function ProjectSettings() {
           <button type="button" onClick={() => navigate('/integrations')}><GitBranch size={14} />{c.t('Configuración de GitHub', 'GitHub settings')}</button>
         </div>
       </div>
+      <TeamSync key={c.project.id} project={c.project.id} />
       <div className="module section-space">
         <h2>{c.t('Proveedor de análisis', 'Analysis provider')}</h2>
         <label><span>{c.t('Proveedor para este proyecto', 'Provider for this project')}</span>
