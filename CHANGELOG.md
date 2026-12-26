@@ -1,5 +1,9 @@
 # Historial de cambios
 
+## Sin publicar
+
+- Inicio con dos diseños seleccionables (V1 y V2), adaptados a la paleta y los datos de Formyx. Sustituyen las tarjetas de métricas y la franja de distribución.
+
 ## Sin publicar — MCP y trazabilidad de asistentes
 
 - Servidor MCP STDIO aislado por proyecto; propuestas, escritura directa opt-in e idempotencia de operaciones.

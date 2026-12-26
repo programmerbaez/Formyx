@@ -39,6 +39,7 @@ import { TaskChecklistProgress } from './TaskChecklist';
 import { checklistForTask } from './checklistModel';
 import { SafeMarkdown } from './MarkdownEditor';
 import { useProduct } from './context';
+import { DashboardV1, DashboardV2 } from './DashboardViews';
 import { commitPanelKeys, commitPanelWidth } from './commitPanelPreferences';
 import { workspaceActivity, type ActivityEvent, type ActivityKind } from './activity';
 import {
@@ -240,56 +241,7 @@ export function Dashboard() {
   const all = c.data.tasks.filter(
     (t) => c.projects.some((p) => p.id === t.project_id && !p.archived_at) && !t.archived_at,
   );
-  const nonCancelled = all.filter((t) => t.status !== 'cancelled');
-  const overdueCount = all.filter(overdue).length;
-
-  const metrics = [
-    {
-      label: c.t('Proyectos activos', 'Active projects'),
-      value: c.projects.filter((p) => p.status === 'active' && !p.archived_at).length,
-      icon: FolderKanban,
-      tone: 'accent',
-      to: '/projects',
-    },
-    {
-      label: c.t('Pendientes', 'Pending'),
-      value: all.filter((t) => ['backlog', 'pending'].includes(text(t, 'status'))).length,
-      icon: Layers,
-      tone: 'info',
-      to: '/tasks',
-    },
-    {
-      label: c.t('En desarrollo', 'In progress'),
-      value: all.filter((t) => ['in_progress', 'review', 'testing'].includes(text(t, 'status'))).length,
-      icon: Workflow,
-      tone: 'warning',
-      to: '/boards',
-    },
-    {
-      label: c.t('Completadas', 'Completed'),
-      value: all.filter((t) => t.status === 'completed').length,
-      icon: CheckCircle2,
-      tone: 'success',
-      to: '/analytics',
-    },
-    {
-      label: c.t('Vencidas', 'Overdue'),
-      value: overdueCount,
-      icon: AlertTriangle,
-      tone: overdueCount > 0 ? 'danger' : '',
-      to: '/inbox',
-    },
-    {
-      label: c.t('Ciclos activos', 'Active cycles'),
-      value: c.data.cycles.filter(
-        (x) => x.status === 'active' && c.projects.some((p) => p.id === x.project_id),
-      ).length,
-      icon: CalendarRange,
-      tone: 'accent',
-      to: '/cycles',
-    },
-  ];
-
+  const design = c.data.settings.dashboard === 'v2' ? 'v2' : 'v1';
   const recentProjects = [...c.projects]
     .filter((p) => !p.archived_at)
     .sort((a, b) => text(b, 'updated_at').localeCompare(text(a, 'updated_at')))
@@ -323,62 +275,14 @@ export function Dashboard() {
         }}
       />
 
-      <div className="metric-grid">
-        {metrics.map(({ label, value, icon: Icon, tone, to }) => (
-          <button type="button" className="metric" key={label} onClick={() => navigate(to)}>
-            <div className="metric-copy">
-              <small>{label}</small>
-              <strong>{value}</strong>
-            </div>
-            <div className={`metric-icon ${tone}`} aria-hidden="true">
-              <Icon size={18} />
-            </div>
+      <div className="dash-ranges" role="group" aria-label={c.t('Diseño de Inicio', 'Home design')}>
+        {(['v1', 'v2'] as const).map((v) => (
+          <button type="button" key={v} aria-pressed={design === v} disabled={c.busy} onClick={() => void c.set('dashboard', v)}>
+            {c.t('Diseño', 'Design')} {v.toUpperCase()}
           </button>
         ))}
       </div>
-
-      {nonCancelled.length > 0 && (
-        <div className="module home-distribution">
-          <div className="spread">
-            <h2 style={{ margin: 0 }}>{c.t('Distribución del trabajo', 'Work distribution')}</h2>
-            <small className="muted tabular">
-              {nonCancelled.length} {c.t('tareas no canceladas', 'non-cancelled tasks')}
-            </small>
-          </div>
-          <div className="status-strip" role="img" aria-label={c.t('Distribución de estados', 'Status distribution')}>
-            {statuses
-              .filter((s) => s !== 'cancelled')
-              .map((s) => {
-                const count = nonCancelled.filter((t) => t.status === s).length;
-                if (!count) return null;
-                const pct = (count / nonCancelled.length) * 100;
-                return (
-                  <div
-                    key={s}
-                    className="status-strip-seg"
-                    style={{ width: `${pct}%`, background: STATUS_DOT_COLOR[s] }}
-                    title={`${c.word(s)}: ${count}`}
-                  />
-                );
-              })}
-          </div>
-          <div className="status-legend">
-            {statuses
-              .filter((s) => s !== 'cancelled')
-              .map((s) => {
-                const count = nonCancelled.filter((t) => t.status === s).length;
-                if (!count) return null;
-                return (
-                  <span key={s} className="status-legend-item">
-                    <span className="pill-dot" style={{ background: STATUS_DOT_COLOR[s] }} />
-                    <span>{c.word(s)}</span>
-                    <strong className="tabular">{count}</strong>
-                  </span>
-                );
-              })}
-          </div>
-        </div>
-      )}
+      {design === 'v2' ? <DashboardV2 tasks={all} /> : <DashboardV1 tasks={all} />}
 
       <div className="home-layout">
         <div className="home-main">
