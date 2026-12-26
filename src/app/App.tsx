@@ -132,6 +132,11 @@ export function App() {
     [data.tasks, project?.id],
   );
   const collapsed = data.settings.collapsed === 'true';
+  const design = data.settings.dashboard === 'v2' ? 'v2' : 'v1';
+  // V1: la barra contraída se despliega al pasar el cursor o enfocarla.
+  const [peek, setPeek] = useState(false);
+  const peeking = collapsed && peek && design === 'v1';
+  const compact = collapsed && !peeking;
 
   const inboxCount = useMemo(() => {
     const d = new Date();
@@ -528,11 +533,17 @@ export function App() {
 
   return (
     <Context.Provider value={context}>
-      <div className="shell">
-        <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`}>
+      <div className="shell" data-design={design}>
+        <aside
+          className={`sidebar ${compact ? 'collapsed' : ''} ${peeking ? 'peek' : ''}`}
+          onMouseEnter={() => setPeek(true)}
+          onMouseLeave={() => setPeek(false)}
+          onFocus={(e) => { if (e.target.matches(':focus-visible')) setPeek(true); }}
+          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPeek(false); }}
+        >
           <div className="brand">
             <BrandLogo />
-            {!collapsed && (
+            {!compact && (
               <div>
                 <strong>Formyx</strong>
                 <small>{t('Local-first · v1.0', 'Local-first · v1.0')}</small>
@@ -540,7 +551,7 @@ export function App() {
             )}
           </div>
 
-          {!collapsed && (
+          {!compact && (
             <div className="scope">
               <label>
                 {t('ESPACIO', 'WORKSPACE')}
@@ -593,7 +604,7 @@ export function App() {
               const items = navigation.filter((n) => n.group === group.id);
               return (
                 <div className="nav-group" key={group.id}>
-                  {!collapsed && (
+                  {!compact && (
                     <div className="nav-group-label">
                       <span>{group.title}</span>
                       {group.projectMeta && (
@@ -618,9 +629,9 @@ export function App() {
                         aria-label={textLabel}
                         className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
                       >
-                        <Icon size={16} aria-hidden="true" />
-                        {!collapsed && <span>{textLabel}</span>}
-                        {!collapsed && path === '/inbox' && inboxCount > 0 && (
+                        <span className="nav-icon" data-group={group.id} data-path={path}><Icon size={15} strokeWidth={2.2} aria-hidden="true" /></span>
+                        {!compact && <span>{textLabel}</span>}
+                        {!compact && path === '/inbox' && inboxCount > 0 && (
                           <span className="nav-badge" aria-label={t(`${inboxCount} pendientes`, `${inboxCount} due`)}>
                             {inboxCount}
                           </span>
@@ -636,7 +647,7 @@ export function App() {
           <div className="sidebar-bottom">
             <button
               type="button"
-              onClick={() => void set('collapsed', String(!collapsed))}
+              onClick={() => void set('collapsed', String(!compact))}
               title={t('Alternar barra lateral (⌘B)', 'Toggle sidebar (⌘B)')}
               aria-label={t('Alternar barra lateral', 'Toggle sidebar')}
             >
@@ -649,7 +660,7 @@ export function App() {
                 </>
               )}
             </button>
-            {!collapsed && (
+            {!compact && (
               <div className="sidebar-footer-meta">
                 <small>SQLite · {dateNow()}</small>
                 <button

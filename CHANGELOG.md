@@ -3,6 +3,7 @@
 ## Sin publicar
 
 - Inicio con dos diseños seleccionables (V1 y V2), adaptados a la paleta y los datos de Formyx. Sustituyen las tarjetas de métricas y la franja de distribución.
+- Menú lateral flotante según el diseño elegido, con iconos en mosaicos de estilo Apple.
 
 ## Sin publicar — MCP y trazabilidad de asistentes
 

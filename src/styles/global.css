@@ -3266,3 +3266,22 @@ button.home-project-card {
 .dash-donut { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; }
 .dash-donut svg { width: 170px; }
 .dash-donut ul { flex: 1; min-width: 140px; list-style: none; margin: 0; padding: 0; line-height: 2; }
+
+/* Menú lateral de V1 y V2: panel flotante e iconos de estilo Apple. */
+.shell[data-design] .sidebar { margin: 10px 0 10px 10px; border: 1px solid var(--border-strong); box-shadow: var(--shadow-md); }
+.shell[data-design='v1'] .sidebar { border-radius: 32px; }
+.shell[data-design='v1'] .sidebar.peek { position: relative; z-index: 30; margin-right: -180px; box-shadow: var(--shadow-lg); }
+.shell[data-design='v1'] .nav-link { border-radius: 999px; }
+.shell[data-design='v2'] .sidebar { border-radius: 24px; background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--sidebar); }
+.shell[data-design='v2'] .nav-link { border-radius: 999px; }
+.shell[data-design='v2'] .nav-link.active { background: var(--panel); color: hsl(var(--foreground)); box-shadow: var(--shadow-sm); }
+.sidebar .nav-link { padding-block: 4px; }
+.sidebar.collapsed .nav-link { padding-inline: 8px; }
+.nav-icon { --tile: var(--accent); display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(180deg, color-mix(in srgb, var(--tile), white 18%), var(--tile)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), var(--shadow-xs); }
+.sidebar .nav-link .nav-icon svg { color: #fff; }
+:root.dark .sidebar .nav-link .nav-icon svg { color: #14161b; }
+.nav-icon[data-group='workspace'] { --tile: var(--info); }
+.nav-icon[data-group='system'] { --tile: var(--muted); }
+.nav-icon[data-path='/inbox'] { --tile: var(--danger); }
+.nav-icon[data-path='/analytics'], .nav-icon[data-path='/boards'] { --tile: var(--success); }
+.nav-icon[data-path='/roadmap'], .nav-icon[data-path='/automation'] { --tile: var(--warning); }
