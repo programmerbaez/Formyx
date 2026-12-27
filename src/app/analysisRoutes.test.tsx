@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { matchRoutes } from 'react-router-dom';
-import { StaticRouter } from 'react-router-dom/server';
+import { StaticRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { AnalysisRoute, analysisRoutes, analysisSidebarTarget } from './analysisRoutes';
 import { navigation } from './navigation';

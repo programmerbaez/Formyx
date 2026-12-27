@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { StaticRouter } from 'react-router-dom/server';
+import { StaticRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import { checklistChange, checklistForTask, checklistProgress, type ChecklistDraft } from './checklistModel';
 import { TaskChecklistEditor, TaskChecklistProgress } from './TaskChecklist';

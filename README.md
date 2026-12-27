@@ -38,7 +38,7 @@ Para conservar la instalación lógica y los datos existentes, se mantienen el i
 
 Objetivo prioritario: **MacBook Pro A1707, macOS Monterey 12.7.6, Intel x86_64**. Otros objetivos: macOS 12+ Apple Silicon y Windows 10+ x64; ARM64 como objetivo adicional. No se ha compilado ni probado nativamente en esta entrega.
 
-- Node.js compatible con tu sistema (requisito de manifiesto >=18.18; utiliza una versión mantenida que funcione en Monterey), npm.
+- Node.js ^22.12 o >=24 (versión mantenida compatible con Monterey), npm.
 - Rust/Cargo y toolchain compatible con el SDK y dependencias resueltas. `rust-version` declara el mínimo de la base, no garantiza el MSRV de las dependencias transitivas.
 - macOS: Xcode Command Line Tools y SDK compatible. MacPorts opcional para herramientas de compilación cruzada.
 - Windows nativo: herramientas de compilación MSVC y Windows SDK; WebView2. NSIS se utiliza para el instalador.

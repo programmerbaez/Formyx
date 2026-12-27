@@ -8,12 +8,14 @@ export default defineConfig({
   server: { port: 1420, strictPort: true, host: '127.0.0.1' },
   build: {
     target: 'safari15',
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks: {
-          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
-          markdown: ['react-markdown', 'remark-gfm'],
-          icons: ['lucide-react'],
+        codeSplitting: {
+          groups: [
+            { name: 'react-vendor', test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/, priority: 20 },
+            { name: 'markdown', test: /node_modules[\\/](react-markdown|remark-|mdast-|micromark|unified|hast-|unist-|vfile)/, priority: 10 },
+            { name: 'icons', test: /node_modules[\\/]lucide-react[\\/]/, priority: 30 },
+          ],
         },
       },
     },
