@@ -533,7 +533,7 @@ export function App() {
 
   return (
     <Context.Provider value={context}>
-      <div className="shell" data-design={design}>
+      <div className="shell" data-design={design} data-icons={data.settings.sidebar_icons ?? 'mono'}>
         <aside
           className={`sidebar ${compact ? 'collapsed' : ''} ${peeking ? 'peek' : ''}`}
           onMouseEnter={() => setPeek(true)}

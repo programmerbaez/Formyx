@@ -2,6 +2,7 @@
 
 ## Sin publicar
 
+- Tarjetas con tamaño adaptado al contenido e iconos del menú en blanco y negro, con opciones de color en Configuración.
 - Inicio con dos diseños seleccionables (V1 y V2), adaptados a la paleta y los datos de Formyx. Sustituyen las tarjetas de métricas y la franja de distribución.
 - Menú lateral flotante según el diseño elegido, con iconos en mosaicos de estilo Apple.
 

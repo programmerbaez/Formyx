@@ -147,6 +147,15 @@ export function Settings() {
             </select>
           </label>
 
+          <label>
+            <span>{c.t('Iconos del menú lateral', 'Sidebar icons')}</span>
+            <select value={settings.sidebar_icons ?? 'mono'} onChange={(e) => void c.set('sidebar_icons', e.target.value)}>
+              <option value="mono">{c.t('Blanco y negro', 'Black and white')}</option>
+              <option value="color">{c.t('Multicolor', 'Multicolor')}</option>
+              <option value="accent">{c.t('Color de acento', 'Accent color')}</option>
+            </select>
+          </label>
+
           <div className="wide">
             <span style={{ display: 'block', fontSize: 12.5, fontWeight: 550, color: 'var(--muted-strong)', marginBottom: 6 }}>
               {c.t('Color de acento', 'Accent color')}

@@ -1827,6 +1827,7 @@ pub fn setting(db: &Database, key: &str, value: &str) -> AppResult<()> {
         "onboarded" | "collapsed" | "restore_view" => ["true", "false"].contains(&value),
         "workspace" | "project" => value.is_empty() || uuid::Uuid::parse_str(value).is_ok(),
         "dashboard" => ["v1", "v2"].contains(&value),
+        "sidebar_icons" => ["mono", "color", "accent"].contains(&value),
         "last_view" => value.len() < 80 && value.starts_with('/'),
         "accent" => sql_value("color", &json!(value)).is_ok(),
         "github_auto_sync" => ["manual", "on_open", "periodic"].contains(&value),

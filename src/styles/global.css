@@ -3315,3 +3315,20 @@ button.home-project-card {
 @media (max-width: 900px) {
   .home-v2 { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Tarjetas adaptativas: el alto sigue al contenido y el ancho se reparte según lo que contienen. */
+.two-col, .home-v2, .inbox-page { align-items: start; }
+.module-grid, .metric-grid, .home-project-grid, .dash-grid { display: flex; flex-wrap: wrap; align-items: flex-start; }
+.module-grid > *, .metric-grid > *, .home-project-grid > * { flex: 1 1 auto; min-width: min(100%, 220px); max-width: min(100%, 520px); }
+.dash-grid > * { flex: 1 1 auto; min-width: min(100%, 340px); max-width: 100%; }
+.dash-grid > .dash-wide { flex-basis: 100%; }
+
+/* Iconos del menú: blanco y negro por defecto; el color se elige en Configuración. */
+.shell[data-icons='mono'] .sidebar .nav-icon { background: var(--panel); border: 1px solid var(--border-strong); box-shadow: none; }
+.shell[data-icons='mono'] .sidebar .nav-link .nav-icon svg { color: hsl(var(--foreground)); }
+.shell[data-icons='mono'] .sidebar .nav-link.active .nav-icon { background: hsl(var(--foreground)); }
+.shell[data-icons='mono'] .sidebar .nav-link.active .nav-icon svg { color: var(--panel); }
+.shell[data-icons='accent'] .sidebar .nav-icon { --tile: var(--accent); }
+@media (max-width: 640px) {
+  .sidebar .nav-link .nav-icon { display: grid; }
+}
