@@ -1005,6 +1005,14 @@ export function Tasks({ board = false }: { board?: boolean }) {
   const [menu, setMenu] = useState<string | null>(null);
   const viewed = c.tasks.find((t) => t.id === viewing);
   const closeViewer = useCallback(() => setViewing(null), []);
+
+  useEffect(() => {
+    const close = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('[data-card-menu]')) setMenu(null);
+    };
+    window.addEventListener('pointerdown', close);
+    return () => window.removeEventListener('pointerdown', close);
+  }, []);
   const checklistByTask = useMemo(() => {
     const grouped = new Map<string, Row[]>();
     for (const item of c.data.task_checklist_items) {
@@ -1347,7 +1355,7 @@ export function Tasks({ board = false }: { board?: boolean }) {
                             </button>
                             <div
                               className="card-menu"
-                              onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMenu(null); }}
+                              data-card-menu=""
                               onKeyDown={(e) => {
                                 if (e.key === 'Escape') {
                                   e.stopPropagation();
