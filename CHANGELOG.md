@@ -3,6 +3,7 @@
 ## Sin publicar
 
 - Dependencias actualizadas a Vite 8.4, Vitest 5.1, React Router 7.18, React Markdown 10.1, ESLint 10.17 y plugins compatibles; `npm audit` sin vulnerabilidades, requisito de Node.js 22.12+ y división de chunks adaptada a Rolldown.
+- Vista «Ver» de tarea rediseñada: cabecera con clave y estado, título destacado, tarjetas de responsable, estimación, vencimiento, ciclo, hito, commits y etiquetas, descripción en panel propio y avance con barras y listas de ítems y criterios; se conserva el mismo modal que «Editar» con Cerrar/Editar y cierre con X.
 - Vista «Ver» de tarea: usa el mismo modal que «Editar» (cabecera, pie con Cerrar/Editar y cierre con X) y se monta sobre la ventana; `mdast-util-gfm-autolink-literal` fijado a 2.0.0 para evitar lookbehind incompatible con Safari/WKWebView de macOS 12, que dejaba la app en negro al mostrar descripciones Markdown.
 - Kanban: menú desplegable por tarjeta junto al título con «Ver» en solo lectura y «Editar», sin desplazar la tarjeta y con cierre por Escape y atributos ARIA.
 - Compilación web: dependencias de React, Markdown e iconos separadas en chunks propios; el paquete principal baja de ~576 kB a ~212 kB y desaparece el aviso de Vite por superar 500 kB.
