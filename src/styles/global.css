@@ -3267,7 +3267,7 @@ button.home-project-card {
 /* Menú lateral de V1 y V2: panel flotante e iconos de estilo Apple. */
 .shell[data-design] .sidebar { margin: 10px 0 10px 10px; border: 1px solid var(--border-strong); box-shadow: var(--shadow-md); }
 .shell[data-design='v1'] .sidebar { border-radius: 32px; }
-.shell[data-design='v1'] .sidebar.peek { position: relative; z-index: 30; margin-right: -180px; box-shadow: var(--shadow-lg); }
+.shell[data-design='v1'] .sidebar.peek { position: relative; z-index: 30; margin-right: -168px; box-shadow: var(--shadow-lg); }
 .shell[data-design='v1'] .nav-link { border-radius: 999px; }
 .shell[data-design='v2'] .sidebar { border-radius: 24px; background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--sidebar); }
 .shell[data-design='v2'] .nav-link { border-radius: 999px; }
@@ -3318,8 +3318,8 @@ button.home-project-card {
 
 /* Tarjetas adaptativas: el alto sigue al contenido y el ancho se reparte según lo que contienen. */
 .two-col, .home-v2, .inbox-page { align-items: start; }
-.module-grid, .metric-grid, .dash-grid { display: flex; flex-wrap: wrap; align-items: flex-start; }
-.module-grid > *, .metric-grid > * { flex: 1 1 auto; min-width: min(100%, 220px); max-width: min(100%, 520px); }
+.metric-grid, .dash-grid { display: flex; flex-wrap: wrap; align-items: flex-start; }
+.metric-grid > * { flex: 1 1 auto; min-width: min(100%, 220px); max-width: min(100%, 520px); }
 .dash-grid > * { flex: 1 1 auto; min-width: min(100%, 340px); max-width: 100%; }
 .dash-grid > .dash-wide { flex-basis: 100%; }
 
@@ -3359,4 +3359,25 @@ button.home-project-card {
   .sidebar-bottom button { min-height: 28px; padding-block: 2px; }
   .sidebar-footer-meta small { display: none; }
   .sidebar-footer-meta { justify-content: flex-end; }
+}
+
+/* Tarjetas en columnas: cada una ocupa su alto y la siguiente sube, sin huecos entre filas. */
+.module-grid { display: block; columns: 2 360px; column-gap: 12px; }
+.module-grid > * { width: 100%; margin: 0 0 12px; break-inside: avoid; -webkit-column-break-inside: avoid; }
+
+/* La vista principal es un panel propio, separado del menú. */
+.shell[data-design] .main { margin: 10px 10px 10px 14px; border: 1px solid var(--border-strong); border-radius: 24px; overflow: hidden; }
+
+/* Iconos grandes; en el menú contraído reparten el alto disponible. */
+.sidebar .nav-icon { width: 30px; height: 30px; border-radius: 9px; }
+.sidebar .nav-icon svg { width: 18px; height: 18px; }
+.shell[data-design] .sidebar.collapsed { width: 76px; }
+.shell[data-design] .sidebar.collapsed nav { justify-content: space-between; gap: 6px; }
+.shell[data-design] .sidebar.collapsed .nav-group { display: contents; }
+.shell[data-design] .sidebar.collapsed .nav-link { flex: 1 1 0; width: 52px; height: auto; min-height: 34px; max-height: 50px; }
+.shell[data-design] .sidebar.collapsed .nav-icon { width: clamp(32px, 4.4vh, 42px); height: clamp(32px, 4.4vh, 42px); border-radius: 11px; }
+.shell[data-design] .sidebar.collapsed .nav-icon svg { width: 58%; height: 58%; }
+@media (max-height: 1000px) {
+  .sidebar .nav-icon { width: 24px; height: 24px; }
+  .sidebar .nav-icon svg { width: 16px; height: 16px; }
 }
