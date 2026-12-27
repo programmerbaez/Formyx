@@ -87,22 +87,16 @@ export function DashboardV1({ tasks }: { tasks: Row[] }) {
   );
 }
 
-/** V2: resumen destacado, semana de vencimientos y reparto por proyecto. */
-export function DashboardV2({ tasks }: { tasks: Row[] }) {
+/** V2: tarjeta compacta de avance. */
+export function DashboardV2Summary({ tasks }: { tasks: Row[] }) {
   const c = useProduct();
   const navigate = useNavigate();
   const today = dateNow();
-  const [day, setDay] = useState(today);
   const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
   const week = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   const due = (d: string) => tasks.filter((t) => open(t) && text(t, 'due_date').slice(0, 10) === d);
   const valid = tasks.filter((t) => t.status !== 'cancelled');
   const percent = completionPercent(valid.filter((t) => t.status === 'completed').length, valid.length);
-  const slices = c.projects
-    .filter((p) => !p.archived_at)
-    .map((p) => ({ id: String(p.id), name: text(p, 'name'), color: text(p, 'color') || 'var(--accent)', n: valid.filter((t) => t.project_id === p.id).length }))
-    .filter((s) => s.n);
-  let offset = 0;
   const stats = [
     [c.projects.filter((p) => p.status === 'active' && !p.archived_at).length, c.t('proyectos activos', 'active projects'), '/projects'],
     [week.reduce((s, d) => s + due(d).length, 0), c.t('vencen esta semana', 'due this week'), '/inbox'],
@@ -111,15 +105,35 @@ export function DashboardV2({ tasks }: { tasks: Row[] }) {
   ] as const;
 
   return (
+    <section className="dash-card dash-summary">
+      <h2>{percent === null ? c.t('Aún no hay tareas que medir', 'No tasks to measure yet') : c.t(`${percent}% del trabajo está completado`, `${percent}% of the work is done`)}</h2>
+      <div className="dash-meter" aria-hidden="true"><i style={{ width: `${percent ?? 0}%` }} /></div>
+      <div className="dash-stats">
+        {stats.map(([value, label, to]) => (
+          <button type="button" key={label} onClick={() => navigate(to)}><strong>{value}</strong>{label}</button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** V2: semana de vencimientos y reparto por proyecto. */
+export function DashboardV2({ tasks }: { tasks: Row[] }) {
+  const c = useProduct();
+  const today = dateNow();
+  const [day, setDay] = useState(today);
+  const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
+  const week = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  const due = (d: string) => tasks.filter((t) => open(t) && text(t, 'due_date').slice(0, 10) === d);
+  const valid = tasks.filter((t) => t.status !== 'cancelled');
+  const slices = c.projects
+    .filter((p) => !p.archived_at)
+    .map((p) => ({ id: String(p.id), name: text(p, 'name'), color: text(p, 'color') || 'var(--accent)', n: valid.filter((t) => t.project_id === p.id).length }))
+    .filter((s) => s.n);
+  let offset = 0;
+
+  return (
     <div className="dash-grid">
-      <section className="dash-hero dash-wide">
-        <h2>{percent === null ? c.t('Aún no hay tareas que medir', 'No tasks to measure yet') : c.t(`${percent}% del trabajo está completado`, `${percent}% of the work is done`)}</h2>
-        <div className="dash-stats">
-          {stats.map(([value, label, to]) => (
-            <button type="button" key={label} onClick={() => navigate(to)}><strong>{value}</strong>{label}</button>
-          ))}
-        </div>
-      </section>
       <section className="dash-card">
         <h2>{c.t('Esta semana', 'This week')}</h2>
         <div className="dash-week">

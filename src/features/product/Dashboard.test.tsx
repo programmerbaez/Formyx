@@ -35,6 +35,7 @@ describe('dashboard', () => {
       <Context.Provider value={context}><StaticRouter location="/"><Dashboard /></StaticRouter></Context.Provider>,
     );
     expect(v2).toContain('Tareas por proyecto');
+    expect(v2.indexOf('home-activity')).toBeLessThan(v2.indexOf('Esta semana'));
     expect(v2).not.toContain('Hidden project');
   });
 });

@@ -39,7 +39,7 @@ import { TaskChecklistProgress } from './TaskChecklist';
 import { checklistForTask } from './checklistModel';
 import { SafeMarkdown } from './MarkdownEditor';
 import { useProduct } from './context';
-import { DashboardV1, DashboardV2 } from './DashboardViews';
+import { DashboardV1, DashboardV2, DashboardV2Summary } from './DashboardViews';
 import { commitPanelKeys, commitPanelWidth } from './commitPanelPreferences';
 import { workspaceActivity, type ActivityEvent, type ActivityKind } from './activity';
 import {
@@ -282,10 +282,11 @@ export function Dashboard() {
           </button>
         ))}
       </div>
-      {design === 'v2' ? <DashboardV2 tasks={all} /> : <DashboardV1 tasks={all} />}
+      {design === 'v1' && <DashboardV1 tasks={all} />}
 
-      <div className="home-layout">
+      <div className={design === 'v2' ? 'home-v2' : 'home-layout'}>
         <div className="home-main">
+          {design === 'v2' && <DashboardV2Summary tasks={all} />}
           <section aria-label={c.t('Proyectos recientes', 'Recent projects')}>
             <div className="section-heading">
               <h2>{c.t('Proyectos recientes', 'Recent projects')}</h2>
@@ -368,9 +369,10 @@ export function Dashboard() {
             <h2>{c.t('Actividad reciente', 'Recent activity')}</h2>
             <button type="button" className="ghost-btn" onClick={() => navigate('/inbox')}>{c.t('Ver historial', 'View history')} <ArrowRight size={13} /></button>
           </div>
-          <Activity limit={8} />
+          <Activity />
         </section>
       </div>
+      {design === 'v2' && <DashboardV2 tasks={all} />}
     </section>
   );
 }
@@ -1458,13 +1460,14 @@ function ActivityIcon({ event }: { event: ActivityEvent }) {
   return <span aria-hidden="true" className={`activity-icon ${tone}`}><Icon size={15} /></span>;
 }
 
-export function Activity({ limit = 100 }: { limit?: number }) {
+export function Activity({ limit = 5 }: { limit?: number }) {
   const c = useProduct();
   const navigate = useNavigate();
   const [filter, setFilter] = useState<'all' | 'local' | 'github'>('all');
   const events = useMemo(() => workspaceActivity(c.data, c.workspace?.id), [c.data, c.workspace?.id]);
   const filtered = events.filter((event) => filter === 'all' || event.source === filter);
-  const rows = filtered.slice(0, limit);
+  const [expanded, setExpanded] = useState(false);
+  const rows = expanded ? filtered : filtered.slice(0, limit);
   const locale = c.language === 'es' ? 'es' : 'en';
   const dayFormat = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' });
   const timeFormat = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' });
@@ -1532,7 +1535,11 @@ export function Activity({ limit = 100 }: { limit?: number }) {
           })}
         </ol>
       ) : <p className="home-empty-state"><Clock size={16} aria-hidden="true" />{c.t('Sin actividad en esta vista.', 'No activity in this view.')}</p>}
-      {filtered.length > limit && <small className="muted activity-limit">{c.t('Mostrando', 'Showing')} {rows.length} {c.t('de', 'of')} {filtered.length}</small>}
+      {filtered.length > limit && (
+        <button type="button" className="activity-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? c.t('Ver menos', 'Show less') : c.t(`Ver más (${filtered.length})`, `Show more (${filtered.length})`)}
+        </button>
+      )}
     </div>
   );
 }
