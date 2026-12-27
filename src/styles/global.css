@@ -3239,7 +3239,7 @@ button.home-project-card {
 .dash-wide { grid-column: 1 / -1; }
 .dash-ranges { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 .dash-ranges button[aria-pressed='true'], .dash-week button[aria-pressed='true'] { background: var(--accent); color: var(--accent-foreground); border-color: var(--accent); }
-.dash-hero { padding: 26px; border-radius: 28px; color: var(--accent-foreground); background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent), black 30%)); box-shadow: var(--shadow-md); }
+.dash-hero { padding: 26px; border-radius: 28px; color: var(--accent-foreground); background: linear-gradient(135deg, transparent, rgba(0, 0, 0, 0.3)), var(--accent); box-shadow: var(--shadow-md); }
 :root.dark .dash-hero { background: var(--accent); }
 .dash-hero h2 { margin: 0 0 6px; font-size: 24px; color: inherit; }
 .dash-hero svg { display: block; width: 100%; height: 180px; margin: 12px 0 6px; }
@@ -3277,7 +3277,7 @@ button.home-project-card {
 .shell[data-design='v2'] .nav-link.active { background: var(--panel); color: hsl(var(--foreground)); box-shadow: var(--shadow-sm); }
 .sidebar .nav-link { padding-block: 4px; }
 .sidebar.collapsed .nav-link { padding-inline: 8px; }
-.nav-icon { --tile: var(--accent); display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(180deg, color-mix(in srgb, var(--tile), white 18%), var(--tile)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), var(--shadow-xs); }
+.nav-icon { --tile: var(--accent); display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), transparent), var(--tile); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), var(--shadow-xs); }
 .sidebar .nav-link .nav-icon svg { color: #fff; }
 :root.dark .sidebar .nav-link .nav-icon svg { color: #14161b; }
 .nav-icon[data-group='workspace'] { --tile: var(--info); }
@@ -3285,3 +3285,20 @@ button.home-project-card {
 .nav-icon[data-path='/inbox'] { --tile: var(--danger); }
 .nav-icon[data-path='/analytics'], .nav-icon[data-path='/boards'] { --tile: var(--success); }
 .nav-icon[data-path='/roadmap'], .nav-icon[data-path='/automation'] { --tile: var(--warning); }
+
+/* Menú contraído: botones cuadrados y centrados. */
+.shell[data-design] .sidebar.collapsed .nav-link { display: grid; place-items: center; width: 40px; height: 36px; padding: 0; border-radius: 12px; }
+.shell[data-design] .sidebar.collapsed .nav-icon { width: 28px; height: 28px; border-radius: 8px; }
+
+/* Tarjetas en dos columnas. */
+.dash-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dash-ranges { margin-bottom: 12px; }
+.dash-grid .dash-ranges { margin-bottom: 0; }
+.dash-stats button { justify-content: start; }
+.inbox-page { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-content: start; align-items: start; }
+.inbox-page > * { margin: 0; min-width: 0; }
+.inbox-page > :first-child { grid-column: 1 / -1; }
+.inbox-page > .two-col { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 900px) {
+  .dash-grid, .inbox-page { grid-template-columns: minmax(0, 1fr); }
+}

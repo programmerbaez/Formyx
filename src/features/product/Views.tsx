@@ -2424,7 +2424,7 @@ export function Inbox() {
   const dueSoonRows = rows.filter((t) => !overdue(t) && text(t, 'due_date') <= date);
 
   return (
-    <section className="dashboard">
+    <section className="dashboard inbox-page">
       <Title
         title={c.t('Bandeja de entrada', 'Inbox')}
         description={c.t('Vencimientos próximos y actividad local del espacio.', 'Upcoming deadlines and local workspace activity.')}
