@@ -46,6 +46,9 @@
     "vite": "5.4.21",
     "vitest": "2.1.9"
   },
+  "overrides": {
+    "mdast-util-gfm-autolink-literal": "2.0.0"
+  },
   "engines": {
     "node": ">=18.18.0"
   }

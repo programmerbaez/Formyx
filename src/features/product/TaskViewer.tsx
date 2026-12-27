@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Pencil } from 'lucide-react';
 import { useProduct } from './context';
 import { checklistForTask, checklistProgress, type ChecklistEntry } from './checklistModel';
@@ -46,17 +47,17 @@ export function TaskViewer({ task, close, edit }: { task: Row; close: () => void
     );
   };
 
-  return (
+  return createPortal(
     <div className="modal-backdrop" onClick={(e) => e.target === e.currentTarget && close()}>
       <div ref={box} tabIndex={-1} className="modal wide-modal task-view" role="dialog" aria-modal="true" aria-labelledby="task-view-title">
         <div className="section-heading">
-          <small className="muted">{c.project?.prefix}-{String(task.number).padStart(3, '0')}</small>
-          <div>
-            <button type="button" onClick={edit}><Pencil size={14} /> {c.t('Editar', 'Edit')}</button>
-            <button type="button" className="icon-button" onClick={close} aria-label={c.t('Cerrar', 'Close')}><X size={18} /></button>
-          </div>
+          <h2 id="task-view-title">{c.t('Ver', 'View')} · {c.word('tasks')}</h2>
+          <button type="button" className="icon-button" onClick={close} aria-label={c.t('Cerrar', 'Close')}><X size={18} /></button>
         </div>
-        <h2 id="task-view-title">{task.title}</h2>
+        <div className="task-view-heading">
+          <small className="muted">{c.project?.prefix}-{String(task.number).padStart(3, '0')}</small>
+          <h3>{task.title}</h3>
+        </div>
         <div className="tags">
           <span className="pill">{column ? text(column, 'name') : c.word(text(task, 'status'))}</span>
           <PriorityBadge value={text(task, 'priority') || 'none'} />
@@ -69,7 +70,12 @@ export function TaskViewer({ task, close, edit }: { task: Row; close: () => void
         {group('item', c.t('Ítems de avance', 'Progress items'))}
         {group('criterion', c.t('Criterios de aceptación', 'Acceptance criteria'))}
         {!text(task, 'description') && !entries.length && <p className="muted">{c.t('Sin descripción ni ítems.', 'No description or items.')}</p>}
+        <div className="actions">
+          <button type="button" onClick={close}>{c.t('Cerrar', 'Close')}</button>
+          <button type="button" className="primary" onClick={edit}><Pencil size={14} /> {c.t('Editar', 'Edit')}</button>
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

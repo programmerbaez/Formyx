@@ -2,6 +2,7 @@
 
 ## Sin publicar
 
+- Vista «Ver» de tarea: usa el mismo modal que «Editar» (cabecera, pie con Cerrar/Editar y cierre con X) y se monta sobre la ventana; `mdast-util-gfm-autolink-literal` fijado a 2.0.0 para evitar lookbehind incompatible con Safari/WKWebView de macOS 12, que dejaba la app en negro al mostrar descripciones Markdown.
 - Kanban: menú desplegable por tarjeta junto al título con «Ver» en solo lectura y «Editar», sin desplazar la tarjeta y con cierre por Escape y atributos ARIA.
 - Compilación web: dependencias de React, Markdown e iconos separadas en chunks propios; el paquete principal baja de ~576 kB a ~212 kB y desaparece el aviso de Vite por superar 500 kB.
 - Tarjetas con tamaño adaptado al contenido e iconos del menú en blanco y negro, con opciones de color en Configuración.
