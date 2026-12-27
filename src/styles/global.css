@@ -3318,8 +3318,8 @@ button.home-project-card {
 
 /* Tarjetas adaptativas: el alto sigue al contenido y el ancho se reparte según lo que contienen. */
 .two-col, .home-v2, .inbox-page { align-items: start; }
-.module-grid, .metric-grid, .home-project-grid, .dash-grid { display: flex; flex-wrap: wrap; align-items: flex-start; }
-.module-grid > *, .metric-grid > *, .home-project-grid > * { flex: 1 1 auto; min-width: min(100%, 220px); max-width: min(100%, 520px); }
+.module-grid, .metric-grid, .dash-grid { display: flex; flex-wrap: wrap; align-items: flex-start; }
+.module-grid > *, .metric-grid > * { flex: 1 1 auto; min-width: min(100%, 220px); max-width: min(100%, 520px); }
 .dash-grid > * { flex: 1 1 auto; min-width: min(100%, 340px); max-width: 100%; }
 .dash-grid > .dash-wide { flex-basis: 100%; }
 
@@ -3331,4 +3331,32 @@ button.home-project-card {
 .shell[data-icons='accent'] .sidebar .nav-icon { --tile: var(--accent); }
 @media (max-width: 640px) {
   .sidebar .nav-link .nav-icon { display: grid; }
+}
+
+/* Inicio: V2 apila proyectos a la izquierda; actividad, vencimientos, semana y reparto a la derecha. */
+.home-project-grid { align-items: start; }
+.home-side { display: contents; }
+.home-v2 .home-project-grid { grid-template-columns: minmax(0, 1fr); }
+.home-v2 .home-side { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.home-v2 .home-side > .dash-grid { flex-direction: column; align-items: stretch; margin: 0; }
+.home-v2 .home-side > .dash-grid > * { min-width: 0; flex: none; }
+.home-v2 .home-deadlines { border-radius: 28px; padding: 22px; }
+
+/* Menú compacto para que quepa sin desplazamiento desde el alto mínimo de la ventana (760 px). */
+@media (max-height: 1000px) {
+  .shell[data-design] .sidebar { padding-block: 8px; }
+  .sidebar .brand { min-height: 32px; padding-block: 0; }
+  .sidebar .scope { padding: 4px; gap: 4px; }
+  .sidebar .scope label { font-size: 0; gap: 0; }
+  .sidebar .scope select { min-height: 26px; padding-block: 2px; }
+  .sidebar nav { gap: 4px; }
+  .sidebar .nav-group { gap: 0; }
+  .sidebar .nav-group-label { padding-block: 1px; }
+  .shell[data-design] .sidebar .nav-link { padding-block: 2px; min-height: 0; line-height: 18px; }
+  .shell[data-design] .sidebar.collapsed .nav-link { width: 36px; height: 32px; }
+  .sidebar .nav-icon, .shell[data-design] .sidebar.collapsed .nav-icon { width: 24px; height: 24px; }
+  .sidebar-bottom { gap: 0; padding-top: 4px; }
+  .sidebar-bottom button { min-height: 28px; padding-block: 2px; }
+  .sidebar-footer-meta small { display: none; }
+  .sidebar-footer-meta { justify-content: flex-end; }
 }

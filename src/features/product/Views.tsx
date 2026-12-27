@@ -252,6 +252,31 @@ export function Dashboard() {
     .sort((a, b) => text(a, 'due_date').localeCompare(text(b, 'due_date')))
     .slice(0, 7);
 
+  const deadlines = (
+        <section className="module home-deadlines">
+          <div className="spread" style={{ marginBottom: 6 }}>
+            <h2 style={{ margin: 0 }}>{c.t('Vencimientos', 'Deadlines')}</h2>
+            <button type="button" className="ghost-btn" onClick={() => navigate('/inbox')}>
+              {c.t('Bandeja', 'Inbox')}
+              <ArrowRight size={14} />
+            </button>
+          </div>
+          {upcomingDeadlines.map((t) => (
+            <div className="record-row" key={t.id}>
+              <Calendar size={15} className={overdue(t) ? 'danger' : 'muted'} aria-hidden="true" />
+              <button type="button" className="task-title" onClick={() => c.edit({ table: 'tasks', row: t })}>
+                <TaskTitle row={t} />
+              </button>
+              <StatusBadge value={text(t, 'status')} />
+              <small className={`tabular ${overdue(t) ? 'danger' : 'muted'}`}>{t.due_date}</small>
+            </div>
+          ))}
+          {!upcomingDeadlines.length && (
+            <p className="home-empty-state"><CheckCircle2 size={17} aria-hidden="true" />{c.t('Sin fechas límite pendientes.', 'No pending deadlines.')}</p>
+          )}
+        </section>
+  );
+
   return (
     <section className="dashboard home-dashboard">
       <Title
@@ -340,30 +365,10 @@ export function Dashboard() {
 
           </section>
 
-          <section className="module home-deadlines">
-            <div className="spread" style={{ marginBottom: 6 }}>
-              <h2 style={{ margin: 0 }}>{c.t('Vencimientos', 'Deadlines')}</h2>
-              <button type="button" className="ghost-btn" onClick={() => navigate('/inbox')}>
-                {c.t('Bandeja', 'Inbox')}
-                <ArrowRight size={14} />
-              </button>
-            </div>
-            {upcomingDeadlines.map((t) => (
-              <div className="record-row" key={t.id}>
-                <Calendar size={15} className={overdue(t) ? 'danger' : 'muted'} aria-hidden="true" />
-                <button type="button" className="task-title" onClick={() => c.edit({ table: 'tasks', row: t })}>
-                  <TaskTitle row={t} />
-                </button>
-                <StatusBadge value={text(t, 'status')} />
-                <small className={`tabular ${overdue(t) ? 'danger' : 'muted'}`}>{t.due_date}</small>
-              </div>
-            ))}
-            {!upcomingDeadlines.length && (
-              <p className="home-empty-state"><CheckCircle2 size={17} aria-hidden="true" />{c.t('Sin fechas límite pendientes.', 'No pending deadlines.')}</p>
-            )}
-          </section>
+          {design === 'v1' && deadlines}
         </div>
 
+        <div className="home-side">
         <section className="module home-activity">
           <div className="section-heading">
             <h2>{c.t('Actividad reciente', 'Recent activity')}</h2>
@@ -371,8 +376,10 @@ export function Dashboard() {
           </div>
           <Activity />
         </section>
+          {design === 'v2' && deadlines}
+          {design === 'v2' && <DashboardV2 tasks={all} />}
+        </div>
       </div>
-      {design === 'v2' && <DashboardV2 tasks={all} />}
     </section>
   );
 }

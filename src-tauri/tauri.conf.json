@@ -14,10 +14,10 @@
       {
         "label": "main",
         "title": "Formyx",
-        "width": 1120,
-        "height": 740,
-        "minWidth": 640,
-        "minHeight": 480,
+        "width": 1280,
+        "height": 800,
+        "minWidth": 1200,
+        "minHeight": 760,
         "resizable": true
       }
     ],
