@@ -2,6 +2,8 @@
 
 ## Sin publicar
 
+- Kanban: menú desplegable por tarjeta junto al título con «Ver» en solo lectura y «Editar», sin desplazar la tarjeta y con cierre por Escape y atributos ARIA.
+- Compilación web: dependencias de React, Markdown e iconos separadas en chunks propios; el paquete principal baja de ~576 kB a ~212 kB y desaparece el aviso de Vite por superar 500 kB.
 - Tarjetas con tamaño adaptado al contenido e iconos del menú en blanco y negro, con opciones de color en Configuración.
 - Inicio con dos diseños seleccionables (V1 y V2), adaptados a la paleta y los datos de Formyx. Sustituyen las tarjetas de métricas y la franja de distribución.
 - Menú lateral flotante según el diseño elegido, con iconos en mosaicos de estilo Apple.

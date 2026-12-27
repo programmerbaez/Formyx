@@ -14,6 +14,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  Eye,
   FileText,
   FolderKanban,
   GitBranch,
@@ -1335,13 +1336,49 @@ export function Tasks({ board = false }: { board?: boolean }) {
                             )}
                           </div>
 
-                          <button
-                            type="button"
-                            className="task-title"
-                            onClick={() => setViewing(t.id)}
-                          >
-                            <strong>{t.title}</strong>
-                          </button>
+                          <div className="kanban-card-head">
+                            <button
+                              type="button"
+                              className="task-title"
+                              title={c.t('Ver tarea', 'View task')}
+                              onClick={() => setViewing(t.id)}
+                            >
+                              <strong>{t.title}</strong>
+                            </button>
+                            <div
+                              className="card-menu"
+                              onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMenu(null); }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  e.stopPropagation();
+                                  setMenu(null);
+                                  e.currentTarget.querySelector<HTMLButtonElement>('.card-menu-trigger')?.focus();
+                                }
+                              }}
+                            >
+                              <button
+                                type="button"
+                                className="icon-button card-menu-trigger"
+                                aria-label={`${c.t('Opciones de', 'Options for')} ${t.title}`}
+                                aria-haspopup="menu"
+                                aria-expanded={menu === t.id}
+                                aria-controls={menu === t.id ? `card-menu-${t.id}` : undefined}
+                                onClick={(e) => { e.currentTarget.focus(); setMenu(menu === t.id ? null : t.id); }}
+                              >
+                                <MoreHorizontal size={16} />
+                              </button>
+                              {menu === t.id && (
+                                <div className="card-menu-list" role="menu" id={`card-menu-${t.id}`}>
+                                  <button type="button" role="menuitem" className="card-menu-item" onClick={() => { setMenu(null); setViewing(t.id); }}>
+                                    <Eye size={15} /><span>{c.t('Ver', 'View')}</span>
+                                  </button>
+                                  <button type="button" role="menuitem" className="card-menu-item" onClick={() => { setMenu(null); c.edit({ table: 'tasks', row: t }); }}>
+                                    <Pencil size={15} /><span>{c.t('Editar', 'Edit')}</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
                           <TaskChecklistProgress entries={taskChecklist(t)} t={c.t} compact />
                           <select
                             aria-label={`${c.t('Mover tarjeta de columna', 'Move card to column')}: ${t.title}`}
@@ -1373,27 +1410,6 @@ export function Tasks({ board = false }: { board?: boolean }) {
                             </div>
                           )}
 
-                          <div
-                            className="card-menu"
-                            onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMenu(null); }}
-                            onKeyDown={(e) => { if (e.key === 'Escape') setMenu(null); }}
-                          >
-                            <button
-                              type="button"
-                              className="icon-button"
-                              aria-label={`${c.t('Opciones de', 'Options for')} ${t.title}`}
-                              aria-expanded={menu === t.id}
-                              onClick={(e) => { e.currentTarget.focus(); setMenu(menu === t.id ? null : t.id); }}
-                            >
-                              <MoreHorizontal size={16} />
-                            </button>
-                            {menu === t.id && (
-                              <div className="card-menu-list">
-                                <button type="button" onClick={() => { setMenu(null); setViewing(t.id); }}>{c.t('Ver', 'View')}</button>
-                                <button type="button" onClick={() => { setMenu(null); c.edit({ table: 'tasks', row: t }); }}>{c.t('Editar', 'Edit')}</button>
-                              </div>
-                            )}
-                          </div>
                         </article>
                       );
                     })}

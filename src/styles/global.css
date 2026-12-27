@@ -3383,8 +3383,13 @@ button.home-project-card {
 }
 
 /* Menú de la tarjeta y vista de solo lectura. */
-.card-menu { display: flex; flex-direction: column; align-items: flex-end; }
-.card-menu-list { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow-md); }
+.kanban-card-head { display: flex; align-items: flex-start; gap: 4px; }
+.kanban-card-head .task-title { flex: 1; min-width: 0; }
+.card-menu { position: relative; flex: none; margin: -5px -6px -5px 0; }
+.card-menu button.card-menu-trigger { min-width: 26px; min-height: 26px; padding: 4px; }
+.card-menu-list { position: absolute; top: calc(100% + 2px); right: 0; z-index: 8; display: flex; flex-direction: column; gap: 2px; min-width: 128px; padding: 4px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow-md); }
+.card-menu-list .card-menu-item { justify-content: flex-start; gap: 8px; width: 100%; min-height: 30px; padding: 6px 9px; border: 1px solid transparent; border-radius: 7px; background: transparent; font-size: 12.5px; font-weight: 500; text-align: left; white-space: nowrap; }
+.card-menu-list .card-menu-item:hover:not(:disabled), .card-menu-list .card-menu-item:focus-visible { background: var(--hover); border-color: transparent; }
 .task-view { display: flex; flex-direction: column; gap: 14px; max-height: 85vh; overflow: auto; }
 .task-view > * { flex: none; margin: 0; }
 .task-view .section-heading > div { display: flex; gap: 6px; }

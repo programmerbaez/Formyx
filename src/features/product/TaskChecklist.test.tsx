@@ -61,6 +61,11 @@ describe('task checklist', () => {
       expect(html).toContain('aria-valuenow="50"');
       expect(html).toContain('1/2');
       expect(html).not.toContain('Foreign');
+      if (board) {
+        expect(html).toContain('aria-haspopup="menu"');
+        expect(html).toContain('Opciones de Release');
+        expect(html).toContain('title="Ver tarea"');
+      }
     }
   });
 });
