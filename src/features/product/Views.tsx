@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -39,6 +39,7 @@ import { TaskChecklistProgress } from './TaskChecklist';
 import { checklistForTask } from './checklistModel';
 import { SafeMarkdown } from './MarkdownEditor';
 import { useProduct } from './context';
+import { TaskViewer } from './TaskViewer';
 import { DashboardV1, DashboardV2, DashboardV2Summary } from './DashboardViews';
 import { commitPanelKeys, commitPanelWidth } from './commitPanelPreferences';
 import { workspaceActivity, type ActivityEvent, type ActivityKind } from './activity';
@@ -999,6 +1000,10 @@ export function Tasks({ board = false }: { board?: boolean }) {
       c.data.task_labels.some((x) => x.task_id === t.id && x.label_id === l.id),
     );
 
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [menu, setMenu] = useState<string | null>(null);
+  const viewed = c.tasks.find((t) => t.id === viewing);
+  const closeViewer = useCallback(() => setViewing(null), []);
   const checklistByTask = useMemo(() => {
     const grouped = new Map<string, Row[]>();
     for (const item of c.data.task_checklist_items) {
@@ -1333,7 +1338,7 @@ export function Tasks({ board = false }: { board?: boolean }) {
                           <button
                             type="button"
                             className="task-title"
-                            onClick={() => c.edit({ table: 'tasks', row: t })}
+                            onClick={() => setViewing(t.id)}
                           >
                             <strong>{t.title}</strong>
                           </button>
@@ -1368,6 +1373,27 @@ export function Tasks({ board = false }: { board?: boolean }) {
                             </div>
                           )}
 
+                          <div
+                            className="card-menu"
+                            onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMenu(null); }}
+                            onKeyDown={(e) => { if (e.key === 'Escape') setMenu(null); }}
+                          >
+                            <button
+                              type="button"
+                              className="icon-button"
+                              aria-label={`${c.t('Opciones de', 'Options for')} ${t.title}`}
+                              aria-expanded={menu === t.id}
+                              onClick={(e) => { e.currentTarget.focus(); setMenu(menu === t.id ? null : t.id); }}
+                            >
+                              <MoreHorizontal size={16} />
+                            </button>
+                            {menu === t.id && (
+                              <div className="card-menu-list">
+                                <button type="button" onClick={() => { setMenu(null); setViewing(t.id); }}>{c.t('Ver', 'View')}</button>
+                                <button type="button" onClick={() => { setMenu(null); c.edit({ table: 'tasks', row: t }); }}>{c.t('Editar', 'Edit')}</button>
+                              </div>
+                            )}
+                          </div>
                         </article>
                       );
                     })}
@@ -1429,6 +1455,9 @@ export function Tasks({ board = false }: { board?: boolean }) {
           />
         )}
       </ProjectRequired>
+      {viewed && (
+        <TaskViewer task={viewed} close={closeViewer} edit={() => { closeViewer(); c.edit({ table: 'tasks', row: viewed }); }} />
+      )}
     </section>
   );
 }
