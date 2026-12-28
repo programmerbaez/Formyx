@@ -102,6 +102,7 @@ fn apply_analysis(c:&Connection,project:&str,analysis:&Value,source:i64)->AppRes
     }else{
         c.execute("DELETE FROM architecture_generations WHERE project_id=?1 AND revision=?2 AND engine='static-tree-v2'",params![project,format!("{}:generation:{generation}",validated.revision)])?;
     }
+    crate::wiki::prune_generations(c, project)?;
     Ok(())
 }
 fn digest(data: &Value) -> String { format!("{:x}", Sha256::digest(data.to_string().as_bytes())) }

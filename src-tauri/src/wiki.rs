@@ -4,7 +4,7 @@ use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex, OnceLock},
     time::{SystemTime, UNIX_EPOCH},
@@ -17,18 +17,105 @@ const MAX_BYTES: u64 = 12 * 1024 * 1024;
 const MAX_DEPTH: usize = 12;
 const EXCLUDED_DIRS: &[&str] = &["node_modules", "target", "vendor", "dist", "build", ".git", ".venv", "venv", "__pycache__", ".next", ".cache"];
 const SECRET_NAMES: &[&str] = &[".env", ".env.local", ".env.production", "id_rsa", "id_ed25519", "credentials", "secrets"];
+pub(crate) const RETENTION_SETTING: &str = "analysis_retention_generations";
+const DEFAULT_RETENTION_GENERATIONS: i64 = 10;
+const MAX_RETENTION_GENERATIONS: i64 = 100;
 
 fn err(s: &str) -> AppError { AppError::new("wiki", s) }
 fn save_run_state(c: &rusqlite::Connection, project: &str, status: &str, files: usize, total: Option<usize>, error: Option<&str>) -> rusqlite::Result<()> {
     c.execute("INSERT INTO wiki_run_state(project_id,status,files_processed,files_total,error,started_at) VALUES(?1,?2,?3,?4,?5,CASE WHEN ?2='analyzing' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END) ON CONFLICT(project_id) DO UPDATE SET status=excluded.status,files_processed=excluded.files_processed,files_total=coalesce(excluded.files_total,wiki_run_state.files_total),error=excluded.error,started_at=CASE WHEN excluded.status='analyzing' AND wiki_run_state.status!='analyzing' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE wiki_run_state.started_at END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')", params![project,status,files as i64,total.map(|n|n as i64),error])?;
     Ok(())
 }
+fn retention_limit(c: &rusqlite::Connection) -> rusqlite::Result<i64> {
+    let stored: Option<String> = c.query_row(
+        "SELECT value FROM app_settings WHERE key=?1",
+        [RETENTION_SETTING],
+        |row| row.get(0),
+    ).optional()?;
+    Ok(stored
+        .and_then(|value| value.parse::<i64>().ok())
+        .filter(|value| (1..=MAX_RETENTION_GENERATIONS).contains(value))
+        .unwrap_or(DEFAULT_RETENTION_GENERATIONS))
+}
+
+// Keeps the active generation (always) plus the newest inactive generations
+// within the configured limit, and removes the Architecture cache tied to
+// pruned or nonexistent Wiki generations. Callers own the transaction.
+pub(crate) fn prune_generations(c: &rusqlite::Connection, project: &str) -> rusqlite::Result<()> {
+    let limit = retention_limit(c)?;
+    let active: Option<i64> = c.query_row(
+        "SELECT id FROM wiki_generations WHERE project_id=?1 AND active=1",
+        [project],
+        |row| row.get(0),
+    ).optional()?;
+    let mut keep = HashSet::new();
+    if let Some(id) = active { keep.insert(id); }
+    let inactive_capacity = if active.is_some() { limit - 1 } else { limit };
+    if inactive_capacity > 0 {
+        let mut statement = c.prepare(
+            "SELECT id FROM wiki_generations WHERE project_id=?1 AND active=0 ORDER BY id DESC LIMIT ?2",
+        )?;
+        let ids = statement
+            .query_map(params![project, inactive_capacity], |row| row.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        keep.extend(ids);
+    }
+    let rows = {
+        let mut statement = c.prepare("SELECT id,payload FROM wiki_generations WHERE project_id=?1")?;
+        let rows = statement
+            .query_map([project], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows
+    };
+    for (id, payload) in rows {
+        if keep.contains(&id) { continue; }
+        if let Ok(generation) = serde_json::from_str::<Generation>(&payload) {
+            c.execute(
+                "DELETE FROM architecture_generations WHERE project_id=?1 AND revision=?2",
+                params![project, format!("{}:generation:{id}", generation.revision)],
+            )?;
+        }
+        c.execute(
+            "DELETE FROM wiki_generations WHERE project_id=?1 AND id=?2 AND active=0",
+            params![project, id],
+        )?;
+    }
+    let remaining = {
+        let mut statement = c.prepare("SELECT id FROM wiki_generations WHERE project_id=?1")?;
+        let remaining = statement
+            .query_map([project], |row| row.get::<_, i64>(0))?
+            .collect::<Result<HashSet<_>, _>>()?;
+        remaining
+    };
+    let cached_revisions = {
+        let mut statement = c.prepare("SELECT revision FROM architecture_generations WHERE project_id=?1")?;
+        let revisions = statement
+            .query_map([project], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        revisions
+    };
+    for revision in cached_revisions {
+        let orphan = revision
+            .rsplit_once(":generation:")
+            .and_then(|(_, suffix)| suffix.parse::<i64>().ok())
+            .is_some_and(|id| !remaining.contains(&id));
+        if orphan {
+            c.execute(
+                "DELETE FROM architecture_generations WHERE project_id=?1 AND revision=?2",
+                params![project, revision],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn publish_generation(c: &mut rusqlite::Connection, project: &str, generation: &Generation) -> rusqlite::Result<()> {
     let tx = c.transaction()?;
     tx.execute("INSERT INTO wiki_generations(project_id,active,payload) VALUES(?1,0,?2)", params![project,serde_json::to_string(generation).map_err(|e|rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?])?;
     let id = tx.last_insert_rowid();
     tx.execute("UPDATE wiki_generations SET active=0 WHERE project_id=?1 AND active=1", [project])?;
     tx.execute("UPDATE wiki_generations SET active=1 WHERE id=?1", [id])?;
+    prune_generations(&tx, project)?;
     tx.commit()
 }
 #[derive(Default)]
@@ -496,7 +583,13 @@ mod tests {
                     project_id TEXT NOT NULL, active INTEGER NOT NULL, payload TEXT NOT NULL
                 );
                 CREATE UNIQUE INDEX wiki_generations_one_active
-                    ON wiki_generations(project_id) WHERE active=1;",
+                    ON wiki_generations(project_id) WHERE active=1;
+                CREATE TABLE app_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                CREATE TABLE architecture_generations(
+                    project_id TEXT NOT NULL, revision TEXT NOT NULL, engine TEXT NOT NULL,
+                    json_payload TEXT NOT NULL, mermaid TEXT NOT NULL,
+                    PRIMARY KEY(project_id, revision, engine)
+                );",
             )
             .unwrap();
         connection
@@ -681,5 +774,164 @@ fn scan_dir(root: &Path, db: &Connection, cancel: &AtomicBool) -> (Vec<TreeFile>
             )
             .unwrap();
         assert_eq!((status.as_str(), processed, total, error.as_str()), ("failed", 3, 10, "error"));
+    }
+
+    fn insert_generation_row(c: &rusqlite::Connection, project: &str, id: i64, active: bool, label: &str) {
+        let payload = serde_json::to_string(&generation(label, &format!("# {label}"))).unwrap();
+        c.execute(
+            "INSERT INTO wiki_generations(id,project_id,active,payload) VALUES(?1,?2,?3,?4)",
+            params![id, project, active, payload],
+        ).unwrap();
+        c.execute(
+            "INSERT INTO architecture_generations(project_id,revision,engine,json_payload,mermaid) VALUES(?1,?2,'static-tree-v2','{}','graph TD')",
+            params![project, format!("local:{label}:generation:{id}")],
+        ).unwrap();
+    }
+
+    fn architecture_revisions(c: &rusqlite::Connection, project: &str) -> Vec<String> {
+        let mut statement = c
+            .prepare("SELECT revision FROM architecture_generations WHERE project_id=?1 ORDER BY revision")
+            .unwrap();
+        statement
+            .query_map([project], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn publication_limits_generations_and_prunes_their_architecture_cache() {
+        let mut connection = test_connection();
+        connection
+            .execute(
+                "INSERT INTO app_settings(key,value) VALUES (?1,'3')",
+                [RETENTION_SETTING],
+            )
+            .unwrap();
+        for index in 1..=5 {
+            publish_generation(
+                &mut connection,
+                "project",
+                &generation(&format!("g{index}"), &format!("# Gen {index}")),
+            )
+            .unwrap();
+            let id: i64 = connection
+                .query_row("SELECT max(id) FROM wiki_generations WHERE project_id='project'", [], |row| row.get(0))
+                .unwrap();
+            connection
+                .execute(
+                    "INSERT INTO architecture_generations(project_id,revision,engine,json_payload,mermaid) VALUES('project',?1,'static-tree-v2','{}','graph TD')",
+                    [format!("local:g{index}:generation:{id}")],
+                )
+                .unwrap();
+        }
+        let rows: Vec<(i64, i64, String)> = connection
+            .prepare("SELECT id,active,payload FROM wiki_generations WHERE project_id='project' ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows.iter().map(|(_, active, _)| *active).collect::<Vec<_>>(), vec![0, 0, 1]);
+        assert!(rows[0].2.contains("# Gen 3"));
+        assert!(rows[1].2.contains("# Gen 4"));
+        assert!(rows[2].2.contains("# Gen 5"));
+        let ids: Vec<i64> = rows.iter().map(|(id, _, _)| *id).collect();
+        let expected = ids
+            .iter()
+            .map(|id| format!("local:g{id}:generation:{id}"))
+            .collect::<Vec<_>>();
+        assert_eq!(architecture_revisions(&connection, "project"), expected);
+    }
+
+    #[test]
+    fn pruning_keeps_old_active_generation_and_its_architecture_row() {
+        let connection = test_connection();
+        connection
+            .execute(
+                "INSERT INTO app_settings(key,value) VALUES (?1,'3')",
+                [RETENTION_SETTING],
+            )
+            .unwrap();
+        for id in 1..=5 {
+            insert_generation_row(&connection, "project", id, id == 1, &format!("h{id}"));
+        }
+        insert_generation_row(&connection, "other", 9, true, "other");
+        connection
+            .execute(
+                "INSERT INTO architecture_generations(project_id,revision,engine,json_payload,mermaid) VALUES('project','orphan:generation:999','static-tree-v2','{}','graph TD')",
+                [],
+            )
+            .unwrap();
+        prune_generations(&connection, "project").unwrap();
+        let ids: Vec<(i64, i64)> = connection
+            .prepare("SELECT id,active FROM wiki_generations WHERE project_id='project' ORDER BY id")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(ids, vec![(1, 1), (4, 0), (5, 0)]);
+        assert_eq!(
+            architecture_revisions(&connection, "project"),
+            vec![
+                "local:h1:generation:1".to_string(),
+                "local:h4:generation:4".to_string(),
+                "local:h5:generation:5".to_string(),
+            ]
+        );
+        assert_eq!(
+            architecture_revisions(&connection, "other"),
+            vec!["local:other:generation:9".to_string()]
+        );
+        assert_eq!(
+            connection
+                .query_row("SELECT count(*) FROM wiki_generations WHERE project_id='other'", [], |row| row.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+    }
+
+    #[test]
+    fn failed_pruning_rolls_back_publication_and_preserves_active_generation() {
+        let mut connection = test_connection();
+        connection
+            .execute(
+                "INSERT INTO app_settings(key,value) VALUES (?1,'1')",
+                [RETENTION_SETTING],
+            )
+            .unwrap();
+        for id in 1..=2 {
+            insert_generation_row(&connection, "project", id, id == 1, &format!("r{id}"));
+        }
+        connection
+            .execute_batch(
+                "CREATE TRIGGER reject_prune BEFORE DELETE ON wiki_generations
+                 BEGIN SELECT RAISE(ABORT,'forced prune failure'); END;",
+            )
+            .unwrap();
+        assert!(publish_generation(&mut connection, "project", &generation("r3", "# r3")).is_err());
+        let active: String = connection
+            .query_row(
+                "SELECT payload FROM wiki_generations WHERE project_id='project' AND active=1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(active.contains("# r1"));
+        assert_eq!(
+            connection
+                .query_row("SELECT count(*) FROM wiki_generations WHERE project_id='project'", [], |row| row.get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            architecture_revisions(&connection, "project"),
+            vec![
+                "local:r1:generation:1".to_string(),
+                "local:r2:generation:2".to_string(),
+            ]
+        );
     }
 }

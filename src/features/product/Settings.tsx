@@ -103,6 +103,8 @@ export function Settings() {
   }, []);
   const darkTheme = settings.theme === 'dark' || ((settings.theme ?? 'system') === 'system' && systemDark);
   const currentTheme = settings.theme ?? 'system';
+  const retention = settings.analysis_retention_generations ?? '10';
+  const retentionOptions = ['1', '3', '5', '10', '20', '50'];
   const themeOptions = [
     { value: 'system', label: c.t('Sistema', 'System'), icon: Laptop },
     { value: 'light', label: c.t('Claro', 'Light'), icon: Sun },
@@ -271,6 +273,26 @@ export function Settings() {
           <Database size={16} />
           {c.t('Almacenamiento y copias', 'Storage and backups')}
         </h2>
+        <div className="form-grid" style={{ margin: '12px 0' }}>
+          <label>
+            <span>{c.t('Generaciones Wiki y Arquitectura conservadas', 'Wiki and Architecture generations kept')}</span>
+            <select
+              value={retention}
+              onChange={(e) => void c.set('analysis_retention_generations', e.target.value)}
+            >
+              {!retentionOptions.includes(retention) && <option value={retention}>{retention}</option>}
+              {retentionOptions.map((value) => (
+                <option key={value} value={value}>{value}</option>
+              ))}
+            </select>
+          </label>
+          <p className="muted wide" style={{ margin: 0 }}>
+            {c.t(
+              'Por proyecto, incluida la generación activa. Límite predeterminado: 10. Al publicar una Wiki nueva se eliminan las generaciones más antiguas y su caché de Arquitectura.',
+              'Per project, including the active generation. Default limit: 10. Publishing a new Wiki removes older generations and their Architecture cache.',
+            )}
+          </p>
+        </div>
         {storage && (
           <>
             <p className="path">{storage.path}</p>

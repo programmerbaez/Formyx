@@ -2,6 +2,7 @@
 
 ## Sin publicar
 
+- Wiki y Arquitectura: retención configurable (`analysis_retention_generations`, 10 por defecto, rango 1–100) que conserva siempre la generación activa y poda en la misma transacción las generaciones antiguas junto con su caché de Arquitectura; ajuste en Configuración → Almacenamiento y copias.
 - Dependencias actualizadas a Vite 8.4, Vitest 5.1, React Router 7.18, React Markdown 10.1, ESLint 10.17 y plugins compatibles; `npm audit` sin vulnerabilidades, requisito de Node.js 22.12+ y división de chunks adaptada a Rolldown.
 - Vista «Ver» de tarea rediseñada: cabecera con clave y estado, título destacado, tarjetas de responsable, estimación, vencimiento, ciclo, hito, commits y etiquetas, descripción en panel propio y avance con barras y listas de ítems y criterios; se conserva el mismo modal que «Editar» con Cerrar/Editar y cierre con X.
 - Vista «Ver» de tarea: usa el mismo modal que «Editar» (cabecera, pie con Cerrar/Editar y cierre con X) y se monta sobre la ventana; `mdast-util-gfm-autolink-literal` fijado a 2.0.0 para evitar lookbehind incompatible con Safari/WKWebView de macOS 12, que dejaba la app en negro al mostrar descripciones Markdown.

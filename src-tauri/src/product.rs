@@ -1832,6 +1832,9 @@ pub fn setting(db: &Database, key: &str, value: &str) -> AppResult<()> {
         "accent" => sql_value("color", &json!(value)).is_ok(),
         "github_auto_sync" => ["manual", "on_open", "periodic"].contains(&value),
         "github_sync_interval_minutes" => ["15", "30", "60", "180", "360"].contains(&value),
+        "analysis_retention_generations" => value
+            .parse::<u8>()
+            .is_ok_and(|limit| (1..=100).contains(&limit) && value == limit.to_string()),
         _ => panel_project.is_some_and(|id| {
             uuid::Uuid::parse_str(id).is_ok()
                 && if key.starts_with("commits_open_") {
