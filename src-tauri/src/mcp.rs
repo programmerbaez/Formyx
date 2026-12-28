@@ -73,7 +73,7 @@ fn checklist(conn:&Connection, project:&str, task:&str)->AppResult<Vec<Checklist
 }
 fn commit_id(conn:&Connection,project:&str,link:&Link)->AppResult<String> {
     if ![40,64].contains(&link.sha.len()) || !link.sha.bytes().all(|b|b.is_ascii_hexdigit()) { return Err(invalid("Usa el SHA completo del commit.")); }
-    conn.query_row("SELECT c.id FROM github_commits c JOIN github_repositories r ON r.project_id=c.project_id AND r.full_name=c.repo_full_name WHERE c.project_id=?1 AND c.repo_full_name=?2 AND c.sha=?3",params![project,link.repo,link.sha.to_ascii_lowercase()],|r|r.get(0)).optional()?.ok_or_else(||invalid("Commit no disponible. Sincroniza GitHub en Formyx y reintenta."))
+    conn.query_row("SELECT c.id FROM github_commits c JOIN github_repositories r ON r.project_id=c.project_id AND lower(r.full_name)=lower(c.repo_full_name) WHERE c.project_id=?1 AND lower(c.repo_full_name)=lower(?2) AND c.sha=?3",params![project,link.repo,link.sha.to_ascii_lowercase()],|r|r.get(0)).optional()?.ok_or_else(||invalid("Commit no disponible. Sincroniza GitHub en Formyx y reintenta."))
 }
 fn validate(conn:&Connection,project:&str,action:&str,payload:&Value)->AppResult<()> {
     match action {
@@ -397,7 +397,7 @@ mod tests {
         assert_eq!(detail["shared_trace"][0]["action"],"create_task");
         let sha="a".repeat(40);
         db.with_connection(|c|{
-            c.execute("INSERT INTO github_repositories(id,project_id,owner,name,full_name,url) VALUES (?1,'11111111-1111-4111-8111-111111111111','owner','repo','owner/repo','https://github.com/owner/repo')",[domain::new_id()])?;
+            c.execute("INSERT INTO github_repositories(id,project_id,owner,name,full_name,url) VALUES (?1,'11111111-1111-4111-8111-111111111111','Owner','Repo','Owner/Repo','https://github.com/Owner/Repo')",[domain::new_id()])?;
             c.execute("INSERT INTO github_commits(id,project_id,repo_full_name,sha,short_sha,message) VALUES (?1,'11111111-1111-4111-8111-111111111111','owner/repo',?2,'aaaaaaa','Improve cache')",params![domain::new_id(),sha])?;
             Ok(())
         }).unwrap();

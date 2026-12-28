@@ -2,6 +2,7 @@
 
 ## Sin publicar
 
+- MCP: el vínculo de commits cacheados compara el nombre del repositorio sin distinguir mayúsculas, por lo que funciona aunque la tabla de repositorios conserve el nombre original y la caché de commits use minúsculas.
 - MCP y procesos externos: la ventana detecta confirmaciones SQLite de otras conexiones mediante `PRAGMA data_version` además de la traza MCP, sondea cada segundo y refresca al recuperar foco o visibilidad; los cambios externos de tareas, estados y demás datos aparecen sin recargar.
 - Wiki y Arquitectura: retención configurable (`analysis_retention_generations`, 10 por defecto, rango 1–100) que conserva siempre la generación activa y poda en la misma transacción las generaciones antiguas junto con su caché de Arquitectura; ajuste en Configuración → Almacenamiento y copias.
 - Dependencias actualizadas a Vite 8.4, Vitest 5.1, React Router 7.18, React Markdown 10.1, ESLint 10.17 y plugins compatibles; `npm audit` sin vulnerabilidades, requisito de Node.js 22.12+ y división de chunks adaptada a Rolldown.
