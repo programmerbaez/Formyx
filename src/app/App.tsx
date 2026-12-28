@@ -203,8 +203,9 @@ export function App() {
     void initialize();
   }, [initialize]);
 
-  // MCP writes from separate processes share SQLite; refresh only when the
-  // trace revision changes, without polling the entire workspace.
+  // MCP and other external processes share SQLite. Refresh when another
+  // connection commits (PRAGMA data_version) or the MCP trace advances, without
+  // polling the entire workspace.
   useEffect(() => {
     if (!loaded) return;
     let alive = true;
@@ -222,9 +223,17 @@ export function App() {
       } catch { /* A busy database is retried on the next poll. */ }
       finally { running = false; }
     };
+    const onVisible = () => { if (!document.hidden) void poll(); };
     void poll();
-    const timer = window.setInterval(() => void poll(), 5000);
-    return () => { alive = false; window.clearInterval(timer); };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = window.setInterval(() => void poll(), 1000);
+    return () => {
+      alive = false;
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.clearInterval(timer);
+    };
   }, [loaded, refresh]);
 
   const syncMode = data.settings.github_auto_sync ?? 'manual';

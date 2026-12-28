@@ -119,9 +119,15 @@ fn validate(conn:&Connection,project:&str,action:&str,payload:&Value)->AppResult
     Ok(())
 }
 
+fn revision(conn: &Connection) -> AppResult<String> {
+    let data_version: i64 = conn.query_row("PRAGMA data_version", [], |r| r.get(0))?;
+    let trace: String = conn.query_row("SELECT coalesce(max(rowid),0)||':'||count(*) FROM mcp_trace", [], |r| r.get(0))?;
+    Ok(format!("{data_version}:{trace}"))
+}
+
 #[tauri::command]
 pub fn mcp_revision(db:tauri::State<'_,Database>)->AppResult<String> {
-    db.with_connection(|conn| Ok(conn.query_row("SELECT coalesce(max(rowid),0)||':'||count(*) FROM mcp_trace",[],|r|r.get(0))?))
+    db.with_connection(|conn| revision(conn))
 }
 
 #[tauri::command]
@@ -416,5 +422,34 @@ mod tests {
     fn tools_require_explicit_direct_permission() {
         assert!(!tools(false)["tools"].as_array().unwrap().iter().any(|t|t["name"]=="apply_create_task"));
         assert!(tools(true)["tools"].as_array().unwrap().iter().any(|t|t["name"]=="apply_create_task" && t["inputSchema"]["required"].as_array().unwrap().contains(&json!("request_id"))));
+    }
+    #[test]
+    fn revision_detects_external_commits_without_mcp_trace() {
+        let root = std::env::temp_dir().join(format!("formyx-revision-{}", domain::new_id()));
+        let path = root.join("db.sqlite3");
+        let db = Database::open(&path).unwrap();
+        let first = db.with_connection(|c| revision(c)).unwrap();
+        let external = Connection::open(&path).unwrap();
+        external
+            .execute(
+                "INSERT INTO workspaces(id,name) VALUES(?1,'External')",
+                [domain::new_id()],
+            )
+            .unwrap();
+        let second = db.with_connection(|c| revision(c)).unwrap();
+        assert_ne!(first, second);
+        let local = db
+            .with_connection(|c| {
+                c.execute(
+                    "INSERT INTO workspaces(id,name) VALUES(?1,'Local')",
+                    [domain::new_id()],
+                )?;
+                revision(c)
+            })
+            .unwrap();
+        assert_eq!(second, local);
+        drop(external);
+        drop(db);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

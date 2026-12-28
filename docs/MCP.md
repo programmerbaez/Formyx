@@ -70,6 +70,8 @@ Las herramientas directas requieren `request_id` único por operación. Reutiliz
 
 La base local guarda la propuesta, el resultado, la acción, la fecha, el cliente declarado y la evidencia cuando procede. El registro de tarea y la aplicación de cambios se confirman en una sola transacción. No incluyas contraseñas ni secretos en los textos de tarea/evidencia. El progreso utiliza los ítems y criterios existentes de Formyx; cambiar un elemento no marca automáticamente toda la tarea como completada.
 
+La ventana abierta de Formyx sondea cada segundo las confirmaciones de otras conexiones SQLite (`PRAGMA data_version`) y la traza MCP, y refresca inmediatamente al recuperar foco o visibilidad. Así los cambios aplicados por un asistente o por cualquier proceso externo sobre la base compartida aparecen sin recargar la ventana, aunque no generen una fila en `mcp_trace`.
+
 Con colaboración privada activa, el formato 4 añade `formyx/mcp-trace.md` con el ID, tarea, acción, modalidad, SHA/repo (para vínculos), ID del ítem si existe y fecha. No comparte etiquetas declaradas de cliente, propuestas pendientes/rechazadas, permisos, rutas locales, evidencias libres ni tokens. Los colaboradores ven la traza y el SHA aunque todavía no tengan ese commit en su caché; los vínculos nativos y cachés permanecen locales. Actualiza todos los clientes antes de sincronizar. Formyx sigue usando su sincronización privada existente (periódica cuando está abierta y autenticada). Los archivos de trazabilidad no se publican en el repo de código público.
 
 ## Límites y verificación
