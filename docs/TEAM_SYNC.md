@@ -10,6 +10,18 @@ La importación múltiple crea proyectos locales primero. La descarga del histor
 5. El destinatario inicia sesión con su cuenta y usa GitHub → Invitaciones de colaboración → Consultar invitaciones. Acepta/rechaza las invitaciones privadas. Luego importa el mismo repositorio de código y configura el mismo destino. Si ya existe contenido compartido y no hay base común, selecciona Conservar versión remota para adoptar dicho contenido.
 6. Formyx sincroniza al abrirse con sesión válida y cada dos minutos mientras está abierta; también de forma manual.
 
+
+## Invitados permitidos en el repositorio original
+Configuración del proyecto → **Invitados del repositorio** gestiona a los usuarios permitidos en el repositorio GitHub original vinculado al proyecto (`github_repositories`), sin depender de tener activada la colaboración privada. Requiere una sesión de GitHub con acceso para consultar los colaboradores del repositorio.
+
+- **Solo lectura en GitHub:** Formyx consulta colaboradores y permisos (`GET /repos/{owner}/{repo}/collaborators`) y no invita, modifica ni revoca accesos en GitHub. Primero hay que permitir al usuario en el repositorio original.
+- **Migración de permisos:** `admin`, `maintain`, `push`, `triage` y `pull` se traducen respectivamente a los roles locales `admin`, `maintainer`, `developer`, `tester` y `viewer` (`write`/`read` también se normalizan a `push`/`pull`). El invitado queda vinculado al proyecto y materializado como miembro de su espacio de trabajo, por lo que puede seleccionarse como responsable de tareas. Si ya existía un miembro local con el mismo nombre de usuario, se adopta para conservar sus tareas asignadas. El permiso y rol por proyecto quedan en `project_guests`; el rol local del miembro refleja la última sincronización si el mismo usuario participa en varios proyectos.
+- **Sincronizar con GitHub:** importa los colaboradores actuales, actualiza permisos y roles, restaura invitados retirados que sigan siendo colaboradores y retira los que ya no aparecen. Un fallo de red o una lista incompleta (más de 1000 colaboradores) no modifica la lista local.
+- **Agregar invitado:** valida contra GitHub que el usuario esté permitido en el repositorio original y migra su permiso; no crea invitaciones remotas. Los bots se omiten al sincronizar.
+- **Quitar de Formyx:** marca al invitado como retirado, conserva el miembro local y sus tareas asignadas, y no revoca su acceso en GitHub. Volver a sincronizar o agregarlo si sigue siendo colaborador lo restaura.
+- **Historial de modificaciones:** `project_guest_history` registra altas, actualizaciones de permiso/rol, retiros y restauraciones con actor de GitHub (o local), origen manual/sincronización y fecha. Se conserva al eliminar un invitado o miembro (la referencia al invitado queda vacía) y se elimina con el proyecto. No se comparte en el formato 4 de colaboración privada.
+- **Accesos en GitHub:** el botón **Gestionar accesos en GitHub** abre la configuración de colaboradores del repositorio original en el navegador para invitar o revocar allí.
+
 Referencias: [colaboradores](https://docs.github.com/en/rest/collaborators/collaborators), [invitaciones](https://docs.github.com/en/rest/collaborators/invitations).
 
 ## Fusión de tres vías y privacidad

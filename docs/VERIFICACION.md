@@ -163,3 +163,18 @@ La implementación incluye estado por proyecto/recurso, ETag por página, pagina
 5. Compilar y probar app/DMG en Monterey Intel, Apple Silicon y NSIS/WebView2 en Windows 10/11. Probar arranque desde una instalación limpia sin Node/Rust. Ejecutar auditorías de dependencias y revisar firma/notarización antes de producción.
 
 La etiqueta de versión 1.0.0 corresponde al alcance de la candidata, no a una certificación de estabilidad. Véanse las limitaciones detalladas en README y ROADMAP.
+
+## Invitados del repositorio original (migración 014)
+
+Configuración del proyecto → Invitados del repositorio consulta en solo lectura los colaboradores del repositorio GitHub vinculado, migra sus permisos a roles locales y materiales como miembros del espacio para asignar tareas, con historial local. Ver `docs/TEAM_SYNC.md`.
+
+Comprobaciones ejecutadas en este entorno:
+
+- `cargo test --locked` (desde `src-tauri`) — correcto: 70 pruebas de librería, 9 de integración `product` y 3 de `storage`; 1 prueba ignorada por defecto (82 correctas en total), incluidas las pruebas de `guests.rs` sobre sincronización, historial, adopción de miembros, asignación de tareas y ámbito.
+- `python3 -m unittest discover -s tests -q` — correcto: 53 pruebas, incluida `tests/test_guests_schema.py` (migración 014, conservación de miembros/tareas, unicidad, ámbito, triggers y cascadas).
+- `npm run check` — correcto, TypeScript y ESLint sin errores.
+- `npm run test` — correcto: 41 pruebas Vitest en 11 archivos, incluida la renderización de `ProjectGuests`.
+- `npm run build:web` — correcto: 1852 módulos transformados; paquete principal de 224,20 kB.
+- `git diff --check` — correcto.
+
+No se ejecutaron llamadas reales a la API de GitHub para invitados ni pruebas en un WebView Tauri nativo. La migración 014 se aplicará con respaldo automático al abrir la aplicación sobre una base en esquema 13.

@@ -376,7 +376,7 @@ function StandardEntityModal({ spec, close }: { spec: Spec; close: () => void })
       name,
       field('role', 'Rol', 'Role', {
         type: 'select',
-        options: ['developer', 'designer', 'manager'],
+        options: ['developer', 'designer', 'manager', 'admin', 'maintainer', 'tester', 'viewer'],
         value: 'developer',
       }),
     ],

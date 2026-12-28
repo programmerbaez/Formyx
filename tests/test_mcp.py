@@ -11,7 +11,7 @@ class McpSchemaTests(unittest.TestCase):
         self.db = sqlite3.connect(":memory:")
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA trusted_schema=OFF")
-        migrations = sorted((ROOT / "src-tauri/migrations").glob("*.sql"))
+        migrations = [p for p in sorted((ROOT / "src-tauri/migrations").glob("*.sql")) if int(p.name[:3]) <= 13]
         for path in migrations[:-1]:
             self.db.executescript(path.read_text())
         self.db.executescript("""
@@ -70,7 +70,7 @@ class McpSchemaTests(unittest.TestCase):
             self.db.execute("INSERT INTO cycles(id,project_id,name,start_date,end_date,status) VALUES('c3','p','Bad','2027-01-01','2027-01-14','paused')")
 
     def test_migration_013_preserves_existing_mcp_rows(self):
-        migrations = sorted((ROOT / "src-tauri/migrations").glob("*.sql"))
+        migrations = [p for p in sorted((ROOT / "src-tauri/migrations").glob("*.sql")) if int(p.name[:3]) <= 13]
         legacy = sqlite3.connect(":memory:")
         try:
             legacy.execute("PRAGMA foreign_keys=ON")

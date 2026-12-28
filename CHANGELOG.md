@@ -2,6 +2,7 @@
 
 ## Sin publicar
 
+- Invitados del repositorio: nueva sección en Configuración del proyecto para usuarios permitidos en el repositorio GitHub original; consulta en solo lectura los colaboradores, migra permisos (`admin`, `maintain`, `push`, `triage`, `pull`) a roles locales, los vincula al proyecto y los hace asignables a tareas; agrega, retira/restaura y guarda historial de modificaciones. La migración 014 añade `members.github_login`, `project_guests` y `project_guest_history`; no modifica permisos en GitHub ni comparte el historial en la colaboración privada.
 - MCP: nuevas herramientas y propuestas para crear/editar ciclos o sprints y asignar o quitar tareas de un ciclo, con idempotencia, permisos y trazabilidad auditada; la migración 013 amplía las acciones permitidas en propuestas y traza, añade `updated_at` a ciclos con triggers y conserva los datos existentes; el panel MCP muestra las nuevas acciones.
 - MCP: el vínculo de commits cacheados compara el nombre del repositorio sin distinguir mayúsculas, por lo que funciona aunque la tabla de repositorios conserve el nombre original y la caché de commits use minúsculas.
 - MCP y procesos externos: la ventana detecta confirmaciones SQLite de otras conexiones mediante `PRAGMA data_version` además de la traza MCP, sondea cada segundo y refresca al recuperar foco o visibilidad; los cambios externos de tareas, estados y demás datos aparecen sin recargar.

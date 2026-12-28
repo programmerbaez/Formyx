@@ -142,6 +142,13 @@ impl Session {
         Ok(())
     }
 
+    pub(crate) fn login(&self) -> AppResult<Option<String>> {
+        Ok(self.credentials()?.and_then(|c| {
+            let login = c.login.trim().to_owned();
+            (!login.is_empty()).then_some(login)
+        }))
+    }
+
     pub(crate) fn token(&self) -> AppResult<Option<String>> {
         let _refresh_guard = self.refresh_lock.lock().map_err(|_| err("Sesión no disponible."))?;
         if let Some(mut c) = self.credentials()? {
@@ -636,6 +643,10 @@ fn get(client: &Client, path: &str, token: Option<&str>) -> AppResult<Value> {
     get_conditional(client, path, token, None)?
         .body
         .ok_or_else(|| err("Respuesta vacía inesperada."))
+}
+
+pub(crate) fn api_get(token: &str, path: &str) -> AppResult<Value> {
+    get(&client()?, path, Some(token))
 }
 
 async fn background<T: Send + 'static>(

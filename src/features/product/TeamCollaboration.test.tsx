@@ -4,6 +4,7 @@ import { Context, type ProductContext } from './context';
 import { emptyData } from './model';
 import { TeamInvitations } from './TeamInvitations';
 import { TeamSync } from './TeamSync';
+import { ProjectGuests } from './ProjectGuests';
 
 const workspace = { id: 'w', name: 'Workspace' };
 const project = { id: 'p', name: 'Project', workspace_id: 'w' };
@@ -24,5 +25,11 @@ describe('team collaboration entry points', () => {
     expect(html).toContain('Historial compartido');
     expect(html).toContain('Filtrar por usuario o cambio');
     expect(html).toContain('Enviar invitación');
+  });
+  it('renders repository guests independently from private sync setup', () => {
+    const html = renderToStaticMarkup(<Context.Provider value={context}><ProjectGuests project="p" /></Context.Provider>);
+    expect(html).toContain('Invitados del repositorio');
+    expect(html).toContain('Usuarios permitidos en el repositorio original de GitHub');
+    expect(html).toContain('Cargando…');
   });
 });

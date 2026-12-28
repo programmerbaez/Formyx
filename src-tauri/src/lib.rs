@@ -8,6 +8,7 @@ pub mod github;
 pub mod product;
 pub mod mcp;
 pub mod team_sync;
+pub mod guests;
 mod team_merge;
 pub mod repositories;
 pub mod services;
@@ -44,6 +45,11 @@ pub fn run() -> tauri::Result<()> {
             team_sync::team_open,
             team_sync::team_sync_now,
             team_sync::team_sync_all,
+            guests::guests_state,
+            guests::guests_sync,
+            guests::guests_add,
+            guests::guests_remove,
+            guests::guests_open,
             commands::snapshot,
             commands::save_entity,
             commands::delete_entity,

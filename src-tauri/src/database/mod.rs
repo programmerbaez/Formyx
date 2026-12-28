@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-pub const SCHEMA_VERSION: i64 = 13;
+pub const SCHEMA_VERSION: i64 = 14;
 const INITIAL: &str = include_str!("../../migrations/001_initial.sql");
 const SECOND: &str = include_str!("../../migrations/002_productivity.sql");
 const THIRD: &str = include_str!("../../migrations/003_dynamic_boards_github.sql");
@@ -20,6 +20,7 @@ const ELEVENTH: &str = include_str!("../../migrations/011_task_acceptance.sql");
 const TENTH: &str = include_str!("../../migrations/010_team_collaboration.sql");
 const NINTH: &str = include_str!("../../migrations/009_team_sync.sql");
 const EIGHTH: &str = include_str!("../../migrations/008_analysis_providers.sql");
+const FOURTEENTH: &str = include_str!("../../migrations/014_project_guests.sql");
 
 /// Selects the stable product directory, preserving all competing databases.
 pub fn storage_path(tauri_data_dir: &Path) -> AppResult<PathBuf> {
@@ -468,7 +469,8 @@ fn migrate(conn: &mut Connection, path: &Path) -> AppResult<()> {
         | [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
         | [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
         | [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-        | [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] => {}
+        | [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+        | [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] => {}
         _ => {
             return Err(AppError::new(
                 "schema_version",
@@ -484,7 +486,7 @@ fn migrate(conn: &mut Connection, path: &Path) -> AppResult<()> {
     } else {
         tx
     };
-    for (version, sql) in [(2, SECOND), (3, THIRD), (4, FOURTH), (5, FIFTH), (6, SIXTH), (7, SEVENTH), (8, EIGHTH), (9, NINTH), (10, TENTH), (11, ELEVENTH), (12, TWELFTH), (13, THIRTEENTH)] {
+    for (version, sql) in [(2, SECOND), (3, THIRD), (4, FOURTH), (5, FIFTH), (6, SIXTH), (7, SEVENTH), (8, EIGHTH), (9, NINTH), (10, TENTH), (11, ELEVENTH), (12, TWELFTH), (13, THIRTEENTH), (14, FOURTEENTH)] {
         if version > applied {
             tx.execute_batch(sql)?;
             tx.execute("INSERT INTO schema_migrations(version) VALUES (?1)", [version])?;

@@ -19,8 +19,10 @@
 │   │   ├── commands/        # Comandos IPC permitidos
 │   │   ├── product.rs       # CRUD transaccional, reglas, importación y respaldos
 │   │   ├── github.rs        # REST / GraphQL, sesión en memoria y caché
+│   │   ├── team_sync.rs     # Colaboración privada por repositorio de sincronización
+│   │   ├── guests.rs        # Invitados del repositorio GitHub original, permisos e historial
 │   │   ├── wiki.rs          # Generaciones Wiki estáticas
-│   │   └── architecture.rs  # Grafo estructural static-tree-v2 desde Wiki cacheada
+│   │   ├── architecture.rs  # Grafo estructural static-tree-v2 desde Wiki cacheada
 │   │   └── errors.rs        # Errores estructurados
 │   ├── tests/               # Pruebas de integración Rust
 │   ├── capabilities/        # Permisos limitados de ventana
@@ -45,3 +47,10 @@ La identidad visible es Formyx; los nombres internos de almacenamiento y el iden
 - `scripts/mcp-https.mjs`: adaptador HTTPS opcional independiente, sin dependencias npm nuevas.
 - `docs/MCP.md`: configuración de clientes y límites.
 - `tests/test_mcp.py`, `tests/test_mcp_https.py`: comprobaciones independientes de migración y transporte con servidor simulado.
+
+## Invitados del repositorio original
+
+- `src-tauri/src/guests.rs`: consulta de solo lectura de colaboradores GitHub, migración de permiso a rol local, materialización en `members` del espacio, historial y comandos Tauri.
+- `src-tauri/migrations/014_project_guests.sql`: `members.github_login`, `project_guests` y `project_guest_history`.
+- `src/features/product/ProjectGuests.tsx`: sección «Invitados del repositorio» en Configuración del proyecto.
+- `tests/test_guests_schema.py`: restricciones de ámbito, unicidad, triggers y cascadas de la migración 014.

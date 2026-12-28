@@ -259,6 +259,7 @@ export function Settings() {
           .map((m) => (
             <div className="record-row" key={m.id}>
               <AvatarChip name={text(m, 'name')} />
+              {text(m, 'github_login') && <span className="muted">@{text(m, 'github_login')}</span>}
               <span className="pill">{c.word(text(m, 'role'))}</span>
               <EntityActions table="members" row={m} />
             </div>

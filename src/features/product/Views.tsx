@@ -35,6 +35,7 @@ import {
   X,
 } from 'lucide-react';
 import { TeamSync } from './TeamSync';
+import { ProjectGuests } from './ProjectGuests';
 import { McpPanel } from './McpPanel';
 import { TaskChecklistProgress } from './TaskChecklist';
 import { checklistForTask } from './checklistModel';
@@ -629,6 +630,7 @@ export function ProjectSettings() {
           <button type="button" onClick={() => navigate('/integrations')}><GitBranch size={14} />{c.t('Configuración de GitHub', 'GitHub settings')}</button>
         </div>
       </div>
+      <ProjectGuests key={`guests-${c.project.id}`} project={c.project.id} />
       <TeamSync key={c.project.id} project={c.project.id} />
       <McpPanel key={`mcp-${c.project.id}`} project={c.project.id} />
       <div className="module section-space">
