@@ -45,5 +45,56 @@ class McpSchemaTests(unittest.TestCase):
         self.db.execute("DELETE FROM tasks WHERE id='t'")
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM mcp_trace").fetchone(), (0,))
 
+    def test_cycle_actions_and_null_task_trace_rules(self):
+        for index, action in enumerate(("create_cycle", "update_cycle", "set_task_cycle")):
+            self.db.execute(
+                "INSERT INTO mcp_proposals(id,project_id,client,action,payload,request_key) VALUES(?,'p','client',?,'{}',?)",
+                (f"proposal-{index}", action, f"request-{index}"),
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO mcp_proposals(id,project_id,client,action,payload) VALUES('invalid','p','client','delete_task','{}')")
+        for index, action in enumerate(("create_cycle", "update_cycle")):
+            self.db.execute("INSERT INTO mcp_trace(id,project_id,task_id,action,mode) VALUES(?,'p',NULL,?,'direct')", (f"cycle-{index}", action))
+        for action in ("set_task_cycle", "create_task"):
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.db.execute("INSERT INTO mcp_trace(id,project_id,task_id,action,mode) VALUES(?, 'p', NULL, ?, 'direct')", (f"null-{action}", action))
+        self.db.execute("INSERT INTO mcp_trace(id,project_id,task_id,action,mode) VALUES('task-cycle','p','t','set_task_cycle','direct')")
+        self.db.execute("INSERT INTO cycles(id,project_id,name,start_date,end_date) VALUES('c1','p','Sprint','2027-01-01','2027-01-14')")
+        self.assertIsNotNone(self.db.execute("SELECT updated_at FROM cycles WHERE id='c1'").fetchone()[0])
+        self.db.execute("UPDATE cycles SET updated_at='2000-01-01T00:00:00.000Z' WHERE id='c1'")
+        self.db.execute("UPDATE cycles SET name='Sprint 2' WHERE id='c1'")
+        self.assertNotEqual(self.db.execute("SELECT updated_at FROM cycles WHERE id='c1'").fetchone()[0], "2000-01-01T00:00:00.000Z")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO cycles(id,project_id,name,start_date,end_date) VALUES('c2','p','Bad','2027-01-14','2027-01-01')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO cycles(id,project_id,name,start_date,end_date,status) VALUES('c3','p','Bad','2027-01-01','2027-01-14','paused')")
+
+    def test_migration_013_preserves_existing_mcp_rows(self):
+        migrations = sorted((ROOT / "src-tauri/migrations").glob("*.sql"))
+        legacy = sqlite3.connect(":memory:")
+        try:
+            legacy.execute("PRAGMA foreign_keys=ON")
+            legacy.execute("PRAGMA trusted_schema=OFF")
+            for path in migrations[:-1]:
+                legacy.executescript(path.read_text())
+            legacy.executescript("""
+                INSERT INTO workspaces(id,name) VALUES('w','Workspace');
+                INSERT INTO projects(id,workspace_id,name,prefix) VALUES('p','w','Project','PRO');
+                INSERT INTO tasks(id,project_id,number,title) VALUES('t','p',1,'Existing');
+                INSERT INTO mcp_proposals(id,project_id,client,action,payload,request_key,status)
+                    VALUES('old','p','client','create_task','{"title":"A"}','old-request','approved');
+                INSERT INTO mcp_trace(id,project_id,task_id,action,mode) VALUES('oldtrace','p','t','create_task','direct');
+            """)
+            legacy.executescript(migrations[-1].read_text())
+            self.assertEqual(legacy.execute("SELECT action,payload,status FROM mcp_proposals WHERE id='old'").fetchone(), ("create_task", '{"title":"A"}', "approved"))
+            self.assertEqual(legacy.execute("SELECT task_id,action,mode FROM mcp_trace WHERE id='oldtrace'").fetchone(), ("t", "create_task", "direct"))
+            legacy.execute("INSERT INTO mcp_trace(id,project_id,task_id,action,mode) VALUES('cycle','p',NULL,'create_cycle','direct')")
+            legacy.execute("INSERT INTO mcp_proposals(id,project_id,client,action,payload) VALUES('cycleproposal','p','client','create_cycle','{}')")
+            indexes = {row[0] for row in legacy.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+            self.assertTrue({"mcp_proposals_project", "mcp_trace_task"} <= indexes)
+            self.assertEqual(legacy.execute("SELECT COUNT(*) FROM tasks WHERE id='t'").fetchone(), (1,))
+        finally:
+            legacy.close()
+
 if __name__ == "__main__":
     unittest.main()

@@ -127,7 +127,7 @@ fn exists(conn: &Connection, table: &str, id: &str) -> AppResult<()> {
     Ok(())
 }
 
-fn valid_date(s: &str) -> bool {
+pub(crate) fn valid_date(s: &str) -> bool {
     let b = s.as_bytes();
     if b.len() != 10
         || b[4] != b'-'

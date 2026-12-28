@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-pub const SCHEMA_VERSION: i64 = 12;
+pub const SCHEMA_VERSION: i64 = 13;
 const INITIAL: &str = include_str!("../../migrations/001_initial.sql");
 const SECOND: &str = include_str!("../../migrations/002_productivity.sql");
 const THIRD: &str = include_str!("../../migrations/003_dynamic_boards_github.sql");
@@ -15,6 +15,7 @@ const FIFTH: &str = include_str!("../../migrations/005_wiki.sql");
 const SIXTH: &str = include_str!("../../migrations/006_wiki_runs.sql");
 const SEVENTH: &str = include_str!("../../migrations/007_architecture.sql");
 const TWELFTH: &str = include_str!("../../migrations/012_mcp.sql");
+const THIRTEENTH: &str = include_str!("../../migrations/013_mcp_planning.sql");
 const ELEVENTH: &str = include_str!("../../migrations/011_task_acceptance.sql");
 const TENTH: &str = include_str!("../../migrations/010_team_collaboration.sql");
 const NINTH: &str = include_str!("../../migrations/009_team_sync.sql");
@@ -466,7 +467,8 @@ fn migrate(conn: &mut Connection, path: &Path) -> AppResult<()> {
         | [1, 2, 3, 4, 5, 6, 7, 8, 9]
         | [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
         | [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-        | [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] => {}
+        | [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        | [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] => {}
         _ => {
             return Err(AppError::new(
                 "schema_version",
@@ -482,7 +484,7 @@ fn migrate(conn: &mut Connection, path: &Path) -> AppResult<()> {
     } else {
         tx
     };
-    for (version, sql) in [(2, SECOND), (3, THIRD), (4, FOURTH), (5, FIFTH), (6, SIXTH), (7, SEVENTH), (8, EIGHTH), (9, NINTH), (10, TENTH), (11, ELEVENTH), (12, TWELFTH)] {
+    for (version, sql) in [(2, SECOND), (3, THIRD), (4, FOURTH), (5, FIFTH), (6, SIXTH), (7, SEVENTH), (8, EIGHTH), (9, NINTH), (10, TENTH), (11, ELEVENTH), (12, TWELFTH), (13, THIRTEENTH)] {
         if version > applied {
             tx.execute_batch(sql)?;
             tx.execute("INSERT INTO schema_migrations(version) VALUES (?1)", [version])?;

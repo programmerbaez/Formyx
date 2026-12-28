@@ -52,6 +52,9 @@ export function McpPanel({ project }: { project: string }) {
     add_checklist: c.t('Agregar ítem o criterio', 'Add item or criterion'),
     update_checklist: c.t('Actualizar ítem o criterio', 'Update item or criterion'),
     link_commit: c.t('Vincular commit', 'Link commit'),
+    create_cycle: c.t('Crear ciclo o sprint', 'Create cycle or sprint'),
+    update_cycle: c.t('Editar ciclo o sprint', 'Edit cycle or sprint'),
+    set_task_cycle: c.t('Asignar tarea a ciclo', 'Assign task to cycle'),
   };
   return <div className="module section-space">
     <h2>MCP · {c.t('Asistentes de IA', 'AI assistants')}</h2>
@@ -89,7 +92,9 @@ export function McpPanel({ project }: { project: string }) {
           <button type="button" className="primary" disabled={busy || !state.enabled} onClick={() => void review(p.id, true)}>{c.t('Aprobar', 'Approve')}</button>
           <button type="button" disabled={busy} onClick={() => void review(p.id, false)}>{c.t('Rechazar', 'Reject')}</button>
         </div>}
-        {p.result_id && <button type="button" onClick={() => c.openTask(p.result_id!)}>{c.t('Ver tarea', 'View task')}</button>}
+        {p.result_id && (p.action === 'create_cycle' || p.action === 'update_cycle'
+          ? <span className="muted">{c.t('Ciclo', 'Cycle')}: {p.result_id}</span>
+          : <button type="button" onClick={() => c.openTask(p.result_id!)}>{c.t('Ver tarea', 'View task')}</button>)}
       </article>)}
       {!state.proposals.some((p) => history || p.status === 'pending') && <p className="muted">{c.t('No hay propuestas.', 'No proposals.')}</p>}
     </>}

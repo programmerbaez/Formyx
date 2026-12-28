@@ -33,6 +33,12 @@ fn task_exists(conn: &Connection, project: &str, task: &str) -> AppResult<()> {
     if !ok { return Err(invalid("Tarea no disponible en este proyecto.")); }
     Ok(())
 }
+fn cycle_exists(conn: &Connection, project: &str, cycle: &str) -> AppResult<()> {
+    domain::id(cycle)?;
+    let ok: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM cycles WHERE project_id=?1 AND id=?2)", params![project,cycle], |r| r.get(0))?;
+    if !ok { return Err(invalid("Ciclo no disponible en este proyecto.")); }
+    Ok(())
+}
 fn decode<T: serde::de::DeserializeOwned>(value: Value) -> AppResult<T> {
     serde_json::from_value(value).map_err(|_| invalid("Argumentos MCP inválidos."))
 }
@@ -66,6 +72,21 @@ struct Add { task_id:String, title:String, item_type:String, evidence:String }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Link { task_id: String, repo: String, sha: String, evidence: String }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CycleCreate { name:String, description:String, start_date:String, end_date:String, status:String, evidence:String }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CycleUpdate { cycle_id:String, expected_updated_at:String, name:String, description:String, start_date:String, end_date:String, status:String, evidence:String }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TaskCycle { task_id:String, cycle_id:Option<String>, evidence:String }
+fn cycle_fields(status:&str,description:&str,start:&str,end:&str)->AppResult<()> {
+    if description.chars().count()>10000 || description.contains('\0') {return Err(invalid("Descripción inválida."));}
+    if !product::valid_date(start) || !product::valid_date(end) || end<start {return Err(invalid("Fechas del ciclo inválidas."));}
+    if !["planned","active","completed"].contains(&status) {return Err(invalid("Estado del ciclo inválido."));}
+    Ok(())
+}
 fn checklist(conn:&Connection, project:&str, task:&str)->AppResult<Vec<ChecklistEntry>> {
     let mut stmt=conn.prepare("SELECT id,title,completed,item_type FROM task_checklist_items WHERE project_id=?1 AND task_id=?2 ORDER BY position,created_at,id")?;
     let entries=stmt.query_map(params![project,task], |r| Ok(ChecklistEntry {id:Some(r.get(0)?),title:r.get(1)?,completed:r.get(2)?,item_type:r.get(3)?}))?.collect::<Result<Vec<_>,_>>()?;
@@ -113,6 +134,27 @@ fn validate(conn:&Connection,project:&str,action:&str,payload:&Value)->AppResult
             task_exists(conn,project,&p.task_id)?;
             bounded(&p.evidence,2000)?;
             commit_id(conn,project,&p)?;
+        }
+        "create_cycle" => {
+            let p:CycleCreate=decode(payload.clone())?;
+            bounded(&p.name,120)?;
+            bounded(&p.evidence,2000)?;
+            cycle_fields(&p.status,&p.description,&p.start_date,&p.end_date)?;
+        }
+        "update_cycle" => {
+            let p:CycleUpdate=decode(payload.clone())?;
+            cycle_exists(conn,project,&p.cycle_id)?;
+            bounded(&p.name,120)?;
+            bounded(&p.evidence,2000)?;
+            cycle_fields(&p.status,&p.description,&p.start_date,&p.end_date)?;
+            let version:String=conn.query_row("SELECT updated_at FROM cycles WHERE id=?1 AND project_id=?2",params![p.cycle_id,project],|r|r.get(0))?;
+            if version!=p.expected_updated_at {return Err(invalid("El ciclo cambió. Vuelve a consultarlo."));}
+        }
+        "set_task_cycle" => {
+            let p:TaskCycle=decode(payload.clone())?;
+            task_exists(conn,project,&p.task_id)?;
+            bounded(&p.evidence,2000)?;
+            if let Some(cycle)=&p.cycle_id {cycle_exists(conn,project,cycle)?;}
         }
         _=>return Err(invalid("Acción desconocida.")),
     }
@@ -199,19 +241,40 @@ fn review_tx(tx:&rusqlite::Transaction<'_>,project:&str,proposal:&str,approve:bo
                     product::link_task_commit_tx(&tx,&p.task_id,&commit_id(&tx,project,&p)?)?;
                     p.task_id
                 }
+                "create_cycle"=>{
+                    let p:CycleCreate=decode(payload.clone())?;
+                    product::save_with_checklist_tx(tx,"cycles",None,Some(project.into()),json!({"name":p.name,"description":p.description,"start_date":p.start_date,"end_date":p.end_date,"status":p.status}),None,None)?
+                }
+                "update_cycle"=>{
+                    let p:CycleUpdate=decode(payload.clone())?;
+                    product::save_with_checklist_tx(tx,"cycles",Some(p.cycle_id),Some(project.into()),json!({"name":p.name,"description":p.description,"start_date":p.start_date,"end_date":p.end_date,"status":p.status}),None,None)?
+                }
+                "set_task_cycle"=>{
+                    let p:TaskCycle=decode(payload.clone())?;
+                    product::save_with_checklist_tx(&tx,"tasks",Some(p.task_id),Some(project.into()),json!({"cycle_id":p.cycle_id}),None,None)?
+                }
                 _=>return Err(invalid("Acción desconocida.")),
             };
-            product::log_task_activity(&tx,&id,project,if direct {"mcp_applied"}else{"mcp_approved"},if direct {"Cambio MCP autorizado automáticamente"}else{"Propuesta MCP aprobada localmente"},json!({"proposal_id":proposal,"client_reported":client,"action":action,"direct":direct,"evidence":payload.get("evidence"),"sha":payload.get("sha"),"item_id":payload.get("item_id")}))?;
+            let has_task=!matches!(action.as_str(),"create_cycle"|"update_cycle");
+            if has_task {
+                product::log_task_activity(&tx,&id,project,if direct {"mcp_applied"}else{"mcp_approved"},if direct {"Cambio MCP autorizado automáticamente"}else{"Propuesta MCP aprobada localmente"},json!({"proposal_id":proposal,"client_reported":client,"action":action,"direct":direct,"evidence":payload.get("evidence"),"sha":payload.get("sha"),"item_id":payload.get("item_id"),"cycle_id":payload.get("cycle_id")}))?;
+            }
             let (repo,sha)=if action=="link_commit"{
                 let p:Link=decode(payload.clone())?;
                 (Some(p.repo),Some(p.sha.to_ascii_lowercase()))
             }else{(None,None)};
+            let trace_task=if has_task {Some(id.as_str())} else {None};
             tx.execute("INSERT INTO mcp_trace(id,project_id,task_id,action,mode,repo,sha,item_id) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-                params![proposal,project,id,action,if direct{"direct"}else{"reviewed"},repo,sha,payload["item_id"].as_str()])?;
+                params![proposal,project,trace_task,action,if direct{"direct"}else{"reviewed"},repo,sha,payload["item_id"].as_str()])?;
             Some(id)
         } else {None};
         tx.execute("UPDATE mcp_proposals SET status=?3,result_id=?4,resolved_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE project_id=?1 AND id=?2 AND status='pending'",params![project,proposal,if approve {"approved"}else{"rejected"},result])?;
         Ok(result)
+}
+fn completed(action:&str,proposal:&str,result:Option<String>)->Value {
+    let mut value=json!({"proposal_id":proposal,"status":"approved"});
+    if matches!(action,"create_cycle"|"update_cycle") {value["cycle_id"]=json!(result);} else {value["task_id"]=json!(result);}
+    value
 }
 fn call(db:&Database,project:&str,client:&str,name:&str,args:Value,remote:bool)->AppResult<Value> {
     db.with_connection(|conn| {
@@ -220,12 +283,12 @@ fn call(db:&Database,project:&str,client:&str,name:&str,args:Value,remote:bool)-
         let result=match name {
             "list_tasks"=>{
                 let p:Page=decode(args)?;
-                json!(rows(&tx,"SELECT json_object('id',id,'number',number,'title',title,'status',status,'priority',priority,'kind',kind,'updated_at',updated_at) FROM tasks WHERE project_id=?1 AND archived_at IS NULL ORDER BY number LIMIT 50 OFFSET ?2",params![project,p.offset])?)
+                json!(rows(&tx,"SELECT json_object('id',id,'number',number,'title',title,'status',status,'priority',priority,'kind',kind,'cycle_id',cycle_id,'updated_at',updated_at) FROM tasks WHERE project_id=?1 AND archived_at IS NULL ORDER BY number LIMIT 50 OFFSET ?2",params![project,p.offset])?)
             }
             "get_task"=>{
                 let p:TaskArg=decode(args)?;
                 task_exists(&tx,project,&p.task_id)?;
-                let task=rows(&tx,"SELECT json_object('id',id,'title',title,'description',description,'status',status,'priority',priority,'kind',kind,'updated_at',updated_at) FROM tasks WHERE project_id=?1 AND id=?2",params![project,p.task_id])?;
+                let task=rows(&tx,"SELECT json_object('id',id,'title',title,'description',description,'status',status,'priority',priority,'kind',kind,'cycle_id',cycle_id,'updated_at',updated_at) FROM tasks WHERE project_id=?1 AND id=?2",params![project,p.task_id])?;
                 let items=rows(&tx,"SELECT json_object('id',id,'title',title,'completed',json(CASE completed WHEN 1 THEN 'true' ELSE 'false' END),'item_type',item_type) FROM task_checklist_items WHERE project_id=?1 AND task_id=?2 ORDER BY position,created_at,id LIMIT 1000",params![project,p.task_id])?;
                 let links=rows(&tx,"SELECT json_object('sha',c.sha,'repo',c.repo_full_name,'message',c.message,'url',c.url) FROM task_commit_links l JOIN github_commits c ON c.id=l.commit_id AND c.project_id=l.project_id WHERE l.project_id=?1 AND l.task_id=?2 LIMIT 100",params![project,p.task_id])?;
                 let history=rows(&tx,"SELECT json_object('event',event_type,'summary',summary,'meta',meta,'at',created_at) FROM task_activity WHERE project_id=?1 AND task_id=?2 ORDER BY created_at DESC,id DESC LIMIT 30",params![project,p.task_id])?;
@@ -240,7 +303,11 @@ fn call(db:&Database,project:&str,client:&str,name:&str,args:Value,remote:bool)-
                 let p:Page=decode(args)?;
                 json!(rows(&tx,"SELECT json_object('id',id,'action',action,'status',status,'result_id',result_id,'created_at',created_at) FROM mcp_proposals WHERE project_id=?1 ORDER BY created_at DESC,id LIMIT 50 OFFSET ?2",params![project,p.offset])?)
             }
-            "propose_create_task"|"propose_update_task"|"propose_update_checklist"|"propose_add_checklist"|"propose_link_commit"|"apply_create_task"|"apply_update_task"|"apply_update_checklist"|"apply_add_checklist"|"apply_link_commit"=>{
+            "list_cycles"=>{
+                let p:Page=decode(args)?;
+                json!(rows(&tx,"SELECT json_object('id',id,'name',name,'description',description,'start_date',start_date,'end_date',end_date,'status',status,'updated_at',updated_at) FROM cycles WHERE project_id=?1 ORDER BY (status='active') DESC,start_date DESC,id LIMIT 50 OFFSET ?2",params![project,p.offset])?)
+            }
+            "propose_create_task"|"propose_update_task"|"propose_update_checklist"|"propose_add_checklist"|"propose_link_commit"|"propose_create_cycle"|"propose_update_cycle"|"propose_set_task_cycle"|"apply_create_task"|"apply_update_task"|"apply_update_checklist"|"apply_add_checklist"|"apply_link_commit"|"apply_create_cycle"|"apply_update_cycle"|"apply_set_task_cycle"=>{
                 let direct=name.starts_with("apply_");
                 let action=name.trim_start_matches("propose_").trim_start_matches("apply_");
                 let mut args=args;
@@ -250,7 +317,7 @@ fn call(db:&Database,project:&str,client:&str,name:&str,args:Value,remote:bool)-
                     let prior:Option<(String,String,String,Option<String>)>=tx.query_row("SELECT id,action,payload,result_id FROM mcp_proposals WHERE project_id=?1 AND request_key=?2",params![project,key],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?;
                     if let Some((id,previous_action,previous_payload,result))=prior {
                         if previous_action!=action || previous_payload!=args.to_string(){return Err(invalid("request_id ya utilizado con otros datos."));}
-                        return Ok(json!({"proposal_id":id,"status":"approved","task_id":result}));
+                        return Ok(completed(&action,&id,result));
                     }
                     Some(key)
                 }else{None};
@@ -267,7 +334,7 @@ fn call(db:&Database,project:&str,client:&str,name:&str,args:Value,remote:bool)-
                 };
                 if direct {
                     let result=review_tx(&tx,project,&id,true,true)?;
-                    json!({"proposal_id":id,"status":"approved","task_id":result})
+                    completed(&action,&id,result)
                 } else {json!({"proposal_id":id,"status":"pending","requires_local_approval":true})}
             }
             _=>return Err(invalid("Herramienta MCP desconocida.")),
@@ -284,16 +351,22 @@ fn tools(direct:bool)->Value {
     let b=json!({"type":"boolean"});
     let page=json!({"offset":{"type":"integer","minimum":0,"default":0}});
     let strings=json!({"type":"array","items":{"type":"string"},"maxItems":100});
+    let cycle_status=json!({"type":"string","enum":["planned","active","completed"]});
+    let nullable_cycle=json!({"anyOf":[{"type":"string"},{"type":"null"}]});
     let mut list=vec![
         tool("list_tasks","List up to 50 active project tasks.",page.clone(),&[],true),
         tool("get_task","Read task, items, acceptance criteria, linked commits and recent activity.",json!({"task_id":s}),&["task_id"],true),
         tool("list_commits","List 50 commits from the project's existing GitHub cache; no live fetch.",page.clone(),&[],true),
-        tool("list_proposals","Review status of MCP proposals.",page,&[],true),
+        tool("list_proposals","Review status of MCP proposals.",page.clone(),&[],true),
+        tool("list_cycles","List up to 50 cycles and sprints of the project.",page,&[],true),
         tool("propose_create_task","Propose improvement task; human review required.",json!({"title":s,"description":s,"items":strings,"criteria":strings}),&["title","description","items","criteria"],false),
         tool("propose_update_task","Propose title and description change against the last observed updated_at.",json!({"task_id":s,"expected_updated_at":s,"title":s,"description":s,"evidence":s}),&["task_id","expected_updated_at","title","description","evidence"],false),
         tool("propose_add_checklist","Propose adding an item or acceptance criterion to an existing task.",json!({"task_id":s,"title":s,"item_type":{"type":"string","enum":["item","criterion"]},"evidence":s}),&["task_id","title","item_type","evidence"],false),
         tool("propose_update_checklist","Propose editing one item or criterion title or completion, with evidence; human review required.",json!({"task_id":s,"item_id":s,"expected_completed":b,"completed":b,"evidence":s,"title":s,"expected_title":s}),&["task_id","item_id","expected_completed","completed","evidence"],false),
-        tool("propose_link_commit","Propose linking an exact cached commit SHA to a task; human review required.",json!({"task_id":s,"repo":s,"sha":s,"evidence":s}),&["task_id","repo","sha","evidence"],false)
+        tool("propose_link_commit","Propose linking an exact cached commit SHA to a task; human review required.",json!({"task_id":s,"repo":s,"sha":s,"evidence":s}),&["task_id","repo","sha","evidence"],false),
+        tool("propose_create_cycle","Propose creating a cycle or sprint; human review required.",json!({"name":s,"description":s,"start_date":s,"end_date":s,"status":cycle_status,"evidence":s}),&["name","description","start_date","end_date","status","evidence"],false),
+        tool("propose_update_cycle","Propose updating a cycle or sprint against the last observed updated_at; human review required.",json!({"cycle_id":s,"expected_updated_at":s,"name":s,"description":s,"start_date":s,"end_date":s,"status":cycle_status,"evidence":s}),&["cycle_id","expected_updated_at","name","description","start_date","end_date","status","evidence"],false),
+        tool("propose_set_task_cycle","Propose assigning a task to a cycle or removing it with null cycle_id; human review required.",json!({"task_id":s,"cycle_id":nullable_cycle,"evidence":s}),&["task_id","cycle_id","evidence"],false)
     ];
     if direct {
         let extra:Vec<_>=list.iter().filter(|v|v["name"].as_str().unwrap_or("").starts_with("propose_")).map(|v|{
@@ -420,8 +493,17 @@ mod tests {
     }
     #[test]
     fn tools_require_explicit_direct_permission() {
-        assert!(!tools(false)["tools"].as_array().unwrap().iter().any(|t|t["name"]=="apply_create_task"));
-        assert!(tools(true)["tools"].as_array().unwrap().iter().any(|t|t["name"]=="apply_create_task" && t["inputSchema"]["required"].as_array().unwrap().contains(&json!("request_id"))));
+        let propose=tools(false);
+        let names=propose["tools"].as_array().unwrap().iter().filter_map(|t|t["name"].as_str()).collect::<Vec<_>>();
+        for expected in ["list_cycles","propose_create_cycle","propose_update_cycle","propose_set_task_cycle"] {
+            assert!(names.contains(&expected), "missing {expected}");
+        }
+        assert!(!names.contains(&"apply_create_cycle"));
+        let direct=tools(true);
+        for expected in ["apply_create_cycle","apply_update_cycle","apply_set_task_cycle"] {
+            assert!(direct["tools"].as_array().unwrap().iter().any(|t|t["name"]==expected && t["inputSchema"]["required"].as_array().unwrap().contains(&json!("request_id"))), "missing {expected}");
+        }
+        assert!(tools(false)["tools"].as_array().unwrap().iter().all(|t|t["name"]!="apply_create_task"));
     }
     #[test]
     fn revision_detects_external_commits_without_mcp_trace() {
@@ -449,6 +531,90 @@ mod tests {
             .unwrap();
         assert_eq!(second, local);
         drop(external);
+        drop(db);
+        let _ = std::fs::remove_dir_all(root);
+    }
+    #[test]
+    fn cycles_and_task_assignment_are_proposed_audited_and_idempotent() {
+        let root = std::env::temp_dir().join(format!("formyx-mcp-cycles-{}", domain::new_id()));
+        let db = Database::open(&root.join("db.sqlite3")).unwrap();
+        const P: &str = "11111111-1111-4111-8111-111111111111";
+        const OTHER_CYCLE: &str = "99999999-9999-4999-8999-999999999999";
+        const T: &str = "44444444-4444-4444-8444-444444444444";
+        const U: &str = "55555555-5555-4555-8555-555555555555";
+        db.with_connection(|c| {
+            c.execute_batch("INSERT INTO workspaces(id,name) VALUES('33333333-3333-4333-8333-333333333333','Workspace');
+                INSERT INTO projects(id,workspace_id,name,prefix) VALUES('11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','Project','PRO'),('22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333','Other','ALT');
+                INSERT INTO project_sequences(project_id) VALUES('11111111-1111-4111-8111-111111111111'),('22222222-2222-4222-8222-222222222222');
+                INSERT INTO tasks(id,project_id,number,title) VALUES('44444444-4444-4444-8444-444444444444','11111111-1111-4111-8111-111111111111',1,'Task'),('55555555-5555-4555-8555-555555555555','22222222-2222-4222-8222-222222222222',1,'Other task');
+                INSERT INTO cycles(id,project_id,name,start_date,end_date) VALUES('99999999-9999-4999-8999-999999999999','22222222-2222-4222-8222-222222222222','Other','2027-01-01','2027-01-10');
+                INSERT INTO mcp_project_access(project_id,enabled) VALUES('11111111-1111-4111-8111-111111111111',1);")?;
+            Ok(())
+        }).unwrap();
+        let create = json!({"name":"Sprint 1","description":"Plan","start_date":"2027-01-01","end_date":"2027-01-14","status":"planned","evidence":"Schedule sprint"});
+        let proposal = call(&db, P, "test", "propose_create_cycle", create.clone(), false).unwrap();
+        assert_eq!(proposal["status"], "pending");
+        assert_eq!(call(&db, P, "test", "list_cycles", json!({}), false).unwrap(), json!([]));
+        review(&db, P, proposal["proposal_id"].as_str().unwrap(), true).unwrap();
+        let cycles = call(&db, P, "test", "list_cycles", json!({}), false).unwrap();
+        assert_eq!(cycles.as_array().unwrap().len(), 1);
+        let cycle_id = cycles[0]["id"].as_str().unwrap().to_string();
+        let first_updated = cycles[0]["updated_at"].as_str().unwrap().to_string();
+        assert!(!first_updated.is_empty());
+        let mut direct = create.clone();
+        direct["request_id"] = json!("cycle-direct");
+        assert!(call(&db, P, "test", "apply_create_cycle", direct.clone(), false).is_err());
+        db.with_connection(|c| { c.execute("UPDATE mcp_project_access SET direct_write=1 WHERE project_id=?1", [P])?; Ok(()) }).unwrap();
+        let created = call(&db, P, "test", "apply_create_cycle", direct.clone(), false).unwrap();
+        let direct_id = created["cycle_id"].as_str().unwrap().to_string();
+        assert!(created.get("task_id").is_none());
+        assert_eq!(call(&db, P, "test", "apply_create_cycle", direct.clone(), false).unwrap(), created);
+        assert_eq!(call(&db, P, "test", "list_cycles", json!({}), false).unwrap().as_array().unwrap().len(), 2);
+        let mut conflict = direct;
+        conflict["name"] = json!("Different name");
+        assert!(call(&db, P, "test", "apply_create_cycle", conflict, false).is_err());
+        assert!(call(&db, P, "test", "apply_create_cycle", json!({"name":"Bad","description":"","start_date":"2027-01-14","end_date":"2027-01-01","status":"planned","evidence":"x","request_id":"bad-dates"}), false).is_err());
+        assert!(call(&db, P, "test", "apply_create_cycle", json!({"name":"Bad","description":"","start_date":"2027-01-01","end_date":"2027-01-14","status":"paused","evidence":"x","request_id":"bad-status"}), false).is_err());
+        let stale = json!({"cycle_id":cycle_id,"expected_updated_at":"stale","name":"Sprint 1b","description":"Plan updated","start_date":"2027-01-01","end_date":"2027-01-14","status":"active","evidence":"Start sprint","request_id":"cycle-update-stale"});
+        assert!(call(&db, P, "test", "apply_update_cycle", stale, false).is_err());
+        let other_update = json!({"cycle_id":OTHER_CYCLE,"expected_updated_at":"stale","name":"Other updated","description":"","start_date":"2027-01-01","end_date":"2027-01-10","status":"completed","evidence":"x","request_id":"cycle-update-other"});
+        assert!(call(&db, P, "test", "apply_update_cycle", other_update, false).is_err());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let update = json!({"cycle_id":cycle_id,"expected_updated_at":first_updated,"name":"Sprint 1b","description":"Plan updated","start_date":"2027-01-01","end_date":"2027-01-14","status":"active","evidence":"Start sprint","request_id":"cycle-update"});
+        let updated = call(&db, P, "test", "apply_update_cycle", update.clone(), false).unwrap();
+        assert_eq!(updated["cycle_id"], cycle_id);
+        assert_eq!(call(&db, P, "test", "apply_update_cycle", update.clone(), false).unwrap(), updated);
+        let cycles = call(&db, P, "test", "list_cycles", json!({}), false).unwrap();
+        let cycle = cycles.as_array().unwrap().iter().find(|c| c["id"] == cycle_id.as_str()).unwrap();
+        assert_eq!(cycle["status"], "active");
+        assert_eq!(cycle["name"], "Sprint 1b");
+        assert_ne!(cycle["updated_at"].as_str().unwrap(), first_updated);
+        let assign = json!({"task_id":T,"cycle_id":cycle_id,"evidence":"Plan task","request_id":"task-cycle"});
+        let assigned = call(&db, P, "test", "apply_set_task_cycle", assign.clone(), false).unwrap();
+        assert_eq!(assigned["task_id"], T);
+        assert!(assigned.get("cycle_id").is_none());
+        assert_eq!(call(&db, P, "test", "apply_set_task_cycle", assign, false).unwrap(), assigned);
+        let detail = call(&db, P, "test", "get_task", json!({"task_id":T}), false).unwrap();
+        assert_eq!(detail["task"]["cycle_id"], cycle_id);
+        assert!(detail["activity"].as_array().unwrap().iter().any(|a| a["event"] == "mcp_applied"));
+        assert!(detail["shared_trace"].as_array().unwrap().iter().any(|t| t["action"] == "set_task_cycle"));
+        let tasks = call(&db, P, "test", "list_tasks", json!({}), false).unwrap();
+        assert_eq!(tasks[0]["cycle_id"], cycle_id);
+        assert!(call(&db, P, "test", "apply_set_task_cycle", json!({"task_id":T,"cycle_id":OTHER_CYCLE,"evidence":"cross","request_id":"cross-cycle"}), false).is_err());
+        assert!(call(&db, P, "test", "apply_set_task_cycle", json!({"task_id":U,"cycle_id":cycle_id,"evidence":"cross","request_id":"cross-task"}), false).is_err());
+        let removed = call(&db, P, "test", "apply_set_task_cycle", json!({"task_id":T,"cycle_id":null,"evidence":"Unplan","request_id":"task-unassign"}), false).unwrap();
+        assert_eq!(removed["task_id"], T);
+        let detail = call(&db, P, "test", "get_task", json!({"task_id":T}), false).unwrap();
+        assert!(detail["task"]["cycle_id"].is_null());
+        assert!(call(&db, P, "test", "list_tasks", json!({}), false).unwrap()[0]["cycle_id"].is_null());
+        let (cycle_traces, task_traces, proposal_result): (i64, i64, Option<String>) = db.with_connection(|c| Ok((
+            c.query_row("SELECT count(*) FROM mcp_trace WHERE action IN ('create_cycle','update_cycle') AND task_id IS NULL", [], |r| r.get(0))?,
+            c.query_row("SELECT count(*) FROM mcp_trace WHERE action='set_task_cycle' AND task_id='44444444-4444-4444-8444-444444444444'", [], |r| r.get(0))?,
+            c.query_row("SELECT result_id FROM mcp_proposals WHERE project_id=?1 AND action='create_cycle' AND request_key='cycle-direct'", [P], |r| r.get(0))?,
+        ))).unwrap();
+        assert_eq!(cycle_traces, 3);
+        assert_eq!(task_traces, 2);
+        assert_eq!(proposal_result.as_deref(), Some(direct_id.as_str()));
         drop(db);
         let _ = std::fs::remove_dir_all(root);
     }
