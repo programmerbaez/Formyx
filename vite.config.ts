@@ -10,6 +10,8 @@ export default defineConfig({
     target: 'safari15',
     rolldownOptions: {
       output: {
+        // En Vite 8 con Rolldown, codeSplitting.groups equivale a manualChunks:
+        // separa vendors estables de React, Markdown e iconos.
         codeSplitting: {
           groups: [
             { name: 'react-vendor', test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/, priority: 20 },

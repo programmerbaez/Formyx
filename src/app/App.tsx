@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -30,25 +30,26 @@ import {
   type Table,
 } from '../features/product/model';
 import { Context, useProduct, type Editor, type ProductContext } from '../features/product/context';
-import { EntityEditor } from '../features/product/Editor';
-import {
-  Analytics,
-  Dashboard,
-  Documents,
-  Inbox,
-  ProjectOverview,
-  ProjectCommits,
-  Projects,
-  ProjectSettings,
-  SearchView,
-  Stages,
-  Tasks,
-} from '../features/product/Views';
-import { Automation, GitHub, Settings } from '../features/product/Settings';
 import { ProjectIcon, suggestPrefix } from '../features/product/ui';
 import { useDialogFocus } from '../features/product/focus';
 import { ProjectHeader } from '../features/product/ProjectHeader';
 import { AnalysisRoute, analysisRoutes, analysisSidebarTarget } from './analysisRoutes';
+
+const Dashboard = lazy(() => import('../features/product/Dashboard').then((module) => ({ default: module.Dashboard })));
+const Projects = lazy(() => import('../features/product/Projects').then((module) => ({ default: module.Projects })));
+const ProjectOverview = lazy(() => import('../features/product/ProjectOverview').then((module) => ({ default: module.ProjectOverview })));
+const Tasks = lazy(() => import('../features/product/Tasks').then((module) => ({ default: module.Tasks })));
+const ProjectCommits = lazy(() => import('../features/product/ProjectCommits').then((module) => ({ default: module.ProjectCommits })));
+const Stages = lazy(() => import('../features/product/Stages').then((module) => ({ default: module.Stages })));
+const Documents = lazy(() => import('../features/product/Documents').then((module) => ({ default: module.Documents })));
+const ProjectSettings = lazy(() => import('../features/product/ProjectSettings').then((module) => ({ default: module.ProjectSettings })));
+const GitHub = lazy(() => import('../features/product/GitHub').then((module) => ({ default: module.GitHub })));
+const Analytics = lazy(() => import('../features/product/Analytics').then((module) => ({ default: module.Analytics })));
+const Automation = lazy(() => import('../features/product/Automation').then((module) => ({ default: module.Automation })));
+const Settings = lazy(() => import('../features/product/Settings').then((module) => ({ default: module.Settings })));
+const Inbox = lazy(() => import('../features/product/Inbox').then((module) => ({ default: module.Inbox })));
+const SearchView = lazy(() => import('../features/product/SearchView').then((module) => ({ default: module.SearchView })));
+const EntityEditor = lazy(() => import('../features/product/Editor').then((module) => ({ default: module.EntityEditor })));
 
 function accentTokens(hex: string) {
   const match = hex.match(/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
@@ -885,6 +886,7 @@ export function App() {
                 </nav>
               </>
             )}
+            <Suspense fallback={<section className="dashboard" role="status" aria-live="polite"><p className="muted">{t('Cargando vista…', 'Loading view…')}</p></section>}>
             <Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/projects" element={<Projects />} />
@@ -910,6 +912,7 @@ export function App() {
               <Route path="/search" element={<SearchView query={query} />} />
               <Route path="*" element={<section className="dashboard"><h1>{t('Sección no encontrada', 'Section not found')}</h1><p className="muted">{t('La ruta no corresponde a una sección de Formyx.', 'This route does not match a Formyx section.')}</p><Link className="analysis-link" to="/">{t('Volver a Inicio', 'Return home')}</Link></section>} />
             </Routes>
+            </Suspense>
           </main>
         </div>
       </div>
@@ -922,11 +925,13 @@ export function App() {
       )}
 
       {editor && (
-        <EntityEditor
-          key={`${editor.table}-${editor.row?.id ?? 'new'}`}
-          spec={editor}
-          close={() => setEditor(null)}
-        />
+        <Suspense fallback={<div className="modal-backdrop"><div className="modal small-modal" role="status" aria-live="polite"><p className="muted">{t('Cargando editor…', 'Loading editor…')}</p></div></div>}>
+          <EntityEditor
+            key={`${editor.table}-${editor.row?.id ?? 'new'}`}
+            spec={editor}
+            close={() => setEditor(null)}
+          />
+        </Suspense>
       )}
 
       {confirm && (

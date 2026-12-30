@@ -318,3 +318,31 @@ Comprobaciones ejecutadas tras el cambio:
 - `git diff --check` — correcto.
 
 Límites: la normalización de formato modificó archivos Rust ajenos al módulo de producto sin cambios funcionales; no se ejecutó la aplicación nativa ni pruebas en Windows.
+
+## Carga diferida, división de chunks y tamaño de entrada
+
+Medición inicial de `npm run build:web` antes de separar las vistas por ruta: `index` de 235,04 kB (64,71 kB gzip), con `react-vendor` (170,92 kB), `markdown` (161,59 kB), `icons` (26,50 kB) y solo `Wiki`/`Architecture` como chunks diferidos. `dist/index.html` precargaba `markdown` y el chunk de entrada concentraba `Views`, `Dashboard`, `Settings`/GitHub, `MCP` y el editor Markdown.
+
+Cambios aplicados:
+
+- `App.tsx` usa `React.lazy`/`Suspense` para `Dashboard`, `Projects`, `ProjectOverview`, `Tasks`, `ProjectCommits`, `Stages`, `Documents`, `ProjectSettings`, `GitHub`, `Analytics`, `Automation`, `Settings`, `Inbox`, `SearchView` y `EntityEditor`; las rutas muestran un estado de carga accesible y el editor se carga al abrirlo.
+- Las vistas se separaron en módulos por ruta (`Dashboard.tsx`, `Projects.tsx`, `ProjectOverview.tsx`, `Tasks.tsx`, `ProjectCommits.tsx`, `Stages.tsx`, `Documents.tsx`, `ProjectSettings.tsx`, `Analytics.tsx`, `SearchView.tsx`, `Inbox.tsx`, `ActivityView.tsx`) y `viewShared.tsx`; `Settings.tsx` conserva `Settings`, `Automation.tsx` y `GitHub.tsx` quedan en módulos propios. `Views.tsx` se mantiene como punto de reexportación compatible con las pruebas y consumidores existentes.
+- `vite.config.ts` mantiene los grupos vendor estables de React, Markdown e iconos mediante `rolldownOptions.output.codeSplitting.groups` (equivalente a `manualChunks` en Vite 8/Rolldown).
+
+Medición tras el cambio (`npm run build:web`, 1867 módulos, sin aviso de chunk superior a 500 kB):
+
+- `index` — 51,88 kB (16,76 kB gzip).
+- Vendors — `react-vendor` 170,92 kB, `markdown` 161,59 kB, `icons` 26,50 kB.
+- Rutas pesadas — `Tasks` 25,96 kB, `ProjectSettings` 26,10 kB, `GitHub` 28,78 kB, `Editor` 16,76 kB, `Settings` 15,26 kB, `Dashboard` 12,51 kB; el resto de rutas quedan entre 2,43 y 9,91 kB.
+- `dist/index.html` ya no precarga `markdown`; solo carga `rolldown-runtime`, `icons` y `react-vendor`, y los chunks de ruta se solicitan al navegar.
+
+Pruebas añadidas (`src/app/lazyRoutes.test.ts`): importación dinámica de los 15 módulos diferidos y comprobación de que cada uno exporta su componente.
+
+Comprobaciones ejecutadas:
+
+- `npm run check` — correcto: TypeScript y ESLint sin errores.
+- `npm run test` — correcto: 66 pruebas Vitest en 14 archivos.
+- `npm run build:web` — correcto: 1867 módulos transformados, sin aviso de tamaño.
+- `git diff --check` — correcto.
+
+Límites: no se ejecutó la aplicación nativa Tauri/WebView ni una navegación manual en navegador real; la comprobación de rutas es de importación de módulos y del grafo de chunks generado por Vite. `npm run dev:web` no tiene backend SQLite/Tauri, por lo que la carga funcional completa de cada ruta sigue pendiente de validación nativa.

@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useProduct } from '../features/product/context';
-import { ProjectRequired } from '../features/product/Views';
+import { ProjectRequired } from '../features/product/viewShared';
 
 const Wiki = lazy(() => import('../features/product/Wiki').then(module => ({ default: module.Wiki })));
 const Architecture = lazy(() => import('../features/product/Architecture').then(module => ({ default: module.Architecture })));

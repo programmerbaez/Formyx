@@ -3,7 +3,7 @@ import Markdown from 'react-markdown';
 import { Link } from 'react-router-dom';
 import { BookMarked, Download, FileCode2, FolderOpen, Search, X } from 'lucide-react';
 import { api, errorText } from './model';
-import { ProjectRequired } from './Views';
+import { ProjectRequired } from './viewShared';
 import { useProduct } from './context';
 
 type WikiSymbol = { name: string; kind: string; line: number };
