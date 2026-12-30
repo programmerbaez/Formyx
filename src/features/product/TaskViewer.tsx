@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   CalendarDays,
@@ -19,11 +19,13 @@ import { checklistForTask, checklistProgress, type ChecklistEntry } from './chec
 import { SafeMarkdown } from './MarkdownEditor';
 import { text, type Row } from './model';
 import { AvatarChip, KindBadge, PriorityBadge } from './ui';
+import { useDialogFocus } from './focus';
 
 /** Vista de solo lectura de una tarea. */
 export function TaskViewer({ task, close, edit }: { task: Row; close: () => void; edit: () => void }) {
   const c = useProduct();
   const box = useRef<HTMLDivElement>(null);
+  useDialogFocus(true, box, close);
   const entries = checklistForTask(task, c.data.task_checklist_items);
   const column = c.data.project_columns.find((x) => x.id === task.column_id);
   const assignee = c.data.members.find((x) => x.id === task.assignee_id);
@@ -37,19 +39,6 @@ export function TaskViewer({ task, close, edit }: { task: Row; close: () => void
   const description = text(task, 'description');
   const columnCategory = column ? text(column, 'category') : text(task, 'status');
   const progress = checklistProgress(entries);
-
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    box.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      before?.focus();
-    };
-  }, [close]);
 
   const group = (type: ChecklistEntry['item_type'], title: string) => {
     const rows = entries.filter((e) => e.item_type === type);

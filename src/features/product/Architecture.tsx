@@ -169,9 +169,9 @@ export function Architecture() {
     <section className="module architecture-local">
       <h2>{t('Grafo estructural local', 'Local structural graph')}</h2>
       <p className="muted">{t('Proyecto, directorios, archivos, lenguajes y símbolos. Las relaciones representan pertenencia estructural, no llamadas, importaciones ni flujo de datos.', 'Project, directories, files, languages and symbols. Relationships show structural membership, not calls, imports or data flow.')}</p>
-      {busy && !graph && <p role="status">{t('Cargando la arquitectura guardada…', 'Loading saved architecture…')}</p>}
+      {busy && !graph && <p role="status" aria-live="polite">{t('Cargando la arquitectura guardada…', 'Loading saved architecture…')}</p>}
       {needsWiki && <div className="architecture-empty"><strong>{t('Primero genera la Wiki del proyecto', 'Generate the project Wiki first')}</strong><p className="muted">{t('Selecciona el código fuente en Wiki y genera su documentación. Después podrás visualizar su estructura aquí.', 'Select the source code in Wiki and generate its documentation. You can then visualize its structure here.')}</p><Link className="analysis-link" to={wikiPath}>{t('Ir a Wiki', 'Go to Wiki')}</Link></div>}
-      {error && <p role="alert" className="error-banner">{error}</p>}
+      {error && <p role="alert" className="error-banner" aria-live="assertive" aria-atomic="true">{error}</p>}
       {!graph && !busy && !needsWiki && error && <button type="button" onClick={() => void load()}>{t('Reintentar', 'Retry')}</button>}
     {graph && <>
       <div className="tags architecture-meta"><span className="pill">{graph.nodes.length} {t('nodos', 'nodes')}</span><span className="pill">{graph.edges.length} {t('relaciones estructurales', 'structural relationships')}</span><span className="pill">{graph.engine}</span></div>
@@ -253,7 +253,7 @@ export function Architecture() {
             .finally(() => { if (currentProjectId.current === projectId && currentRepository.current === repo) setExternalBusy(false); });
         }}>{externalBusy ? t('Consultando…', 'Querying…') : t('Consultar GitDiagram', 'Query GitDiagram')}</button>
       </>}
-      {externalError && <p role="alert" className="error-banner">{externalError}</p>}
+      {externalError && <p role="alert" className="error-banner" aria-live="assertive" aria-atomic="true">{externalError}</p>}
     </details>
   </section>;
 }

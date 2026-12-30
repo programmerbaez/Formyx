@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
@@ -58,6 +58,7 @@ export function MarkdownEditor({
   const c = useProduct();
   const [mode, setMode] = useState<EditorMode>('source');
   const [blocks, setBlocks] = useState<string[]>([]);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const choose = (next: EditorMode) => {
     if (next === 'blocks') setBlocks(splitMarkdown(value));
@@ -97,15 +98,32 @@ export function MarkdownEditor({
     ['preview', c.t('Vista previa', 'Preview')],
   ];
 
+  const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const current = modes.findIndex(([m]) => m === mode);
+    let next: number;
+    if (event.key === 'ArrowRight') next = (current + 1) % modes.length;
+    else if (event.key === 'ArrowLeft') next = (current - 1 + modes.length) % modes.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = modes.length - 1;
+    else return;
+    event.preventDefault();
+    choose(modes[next][0]);
+    tabRefs.current[next]?.focus();
+  };
+
   return (
     <div className="markdown-editor">
       <div className="markdown-editor-bar">
-        <div className="segmented" role="tablist" aria-label={c.t('Modo de editor', 'Editor mode')}>
-          {modes.map(([m, label]) => (
+        <div className="segmented" role="tablist" aria-label={c.t('Modo de editor', 'Editor mode')} onKeyDown={onTabKeyDown}>
+          {modes.map(([m, label], index) => (
             <button
               type="button"
               role="tab"
+              id={`md-tab-${m}`}
+              aria-controls={`md-panel-${m}`}
               aria-selected={m === mode}
+              tabIndex={m === mode ? 0 : -1}
+              ref={(element) => { tabRefs.current[index] = element; }}
               className={m === mode ? 'active' : ''}
               key={m}
               onClick={() => choose(m)}
@@ -133,6 +151,13 @@ export function MarkdownEditor({
         )}
       </div>
 
+      <div
+        role="tabpanel"
+        id={`md-panel-${mode}`}
+        aria-labelledby={`md-tab-${mode}`}
+        tabIndex={0}
+        className="markdown-editor-panel"
+      >
       {mode === 'source' && (
         <textarea
           aria-label={c.t('Contenido Markdown', 'Markdown content')}
@@ -224,6 +249,7 @@ export function MarkdownEditor({
           </div>
         </>
       )}
+      </div>
     </div>
   );
 }

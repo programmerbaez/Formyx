@@ -115,7 +115,7 @@ export function ProjectGuests({ project }: { project: string }) {
       'Usuarios permitidos en el repositorio original de GitHub. Formyx consulta sus permisos (solo lectura), los migra a responsables locales asignables a tareas y guarda aquí el historial de modificaciones.',
       'Users allowed in the original GitHub repository. Formyx reads their permissions (read-only), migrates them to local task assignees and keeps the modification history here.',
     )}</p>
-    {!state ? <p role="status">{t('Cargando…', 'Loading…')}</p> : <>
+    {!state ? <p role="status" aria-live="polite">{t('Cargando…', 'Loading…')}</p> : <>
       {state.repository ? <>
         <div className="toolbar">
           <button type="button" disabled={busy} onClick={() => void sync()}><RefreshCw size={14}/>{t('Sincronizar con GitHub', 'Sync with GitHub')}</button>
@@ -165,7 +165,7 @@ export function ProjectGuests({ project }: { project: string }) {
         <small className="muted">{t('Actor', 'Actor')}: @{item.actor} · {item.source === 'sync' ? t('Sincronización', 'Sync') : t('Manual', 'Manual')}</small>
       </div>)}
     </>}
-    {notice && <p role="status">{notice}</p>}
-    {error && <p role="alert" className="error-banner">{error}</p>}
+    {notice && <p role="status" aria-live="polite">{notice}</p>}
+    {error && <p role="alert" className="error-banner" aria-live="assertive" aria-atomic="true">{error}</p>}
   </div>;
 }

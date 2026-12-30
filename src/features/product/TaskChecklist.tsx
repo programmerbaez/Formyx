@@ -47,12 +47,16 @@ export function TaskChecklistEditor({ entries, onChange, disabled, t }: {
       const stats = checklistProgress(items);
       return <fieldset key={group.type} className="task-checklist-group" disabled={disabled}>
         <legend>{group.title} <span className="muted">{stats.done}/{stats.total}</span></legend>
-        {items.map((entry) => <div className={`task-checklist-entry ${entry.completed ? 'checked' : ''}`} key={entry.clientKey}>
-          <input type="checkbox" checked={entry.completed} aria-label={t(`Completar: ${entry.title || group.title}`, `Complete: ${entry.title || group.title}`)} onChange={(event) => update(entry.clientKey, { completed: event.target.checked })} />
-          <input type="text" required maxLength={240} aria-label={group.title} placeholder={group.placeholder} value={entry.title} onChange={(event) => update(entry.clientKey, { title: event.target.value })} />
-          <button type="button" className="icon-button danger" aria-label={t(`Eliminar: ${entry.title || group.title}`, `Remove: ${entry.title || group.title}`)} onClick={() => onChange(entries.filter((candidate) => candidate.clientKey !== entry.clientKey))}><Trash2 size={14} /></button>
-        </div>)}
-        <button type="button" className="ghost-btn" disabled={entries.length >= 1000} onClick={() => onChange([...entries, { id: null, clientKey: `new-${nextKey.current++}`, title: '', completed: false, item_type: group.type }])}><Plus size={15} />{group.add}</button>
+        {items.map((entry, index) => {
+          const fallback = `${group.title} ${index + 1}`;
+          const label = entry.title || fallback;
+          return <div className={`task-checklist-entry ${entry.completed ? 'checked' : ''}`} key={entry.clientKey}>
+            <input type="checkbox" checked={entry.completed} aria-label={t(`Completar: ${label}`, `Complete: ${label}`)} onChange={(event) => update(entry.clientKey, { completed: event.target.checked })} />
+            <input type="text" required maxLength={240} aria-label={`${group.title} ${index + 1}`} placeholder={group.placeholder} value={entry.title} onChange={(event) => update(entry.clientKey, { title: event.target.value })} />
+            <button type="button" className="icon-button danger" aria-label={t(`Eliminar: ${label}`, `Remove: ${label}`)} onClick={() => onChange(entries.filter((candidate) => candidate.clientKey !== entry.clientKey))}><Trash2 size={14} aria-hidden="true" /></button>
+          </div>;
+        })}
+        <button type="button" className="ghost-btn" disabled={entries.length >= 1000} onClick={() => onChange([...entries, { id: null, clientKey: `new-${nextKey.current++}`, title: '', completed: false, item_type: group.type }])}><Plus size={15} aria-hidden="true" />{group.add}</button>
       </fieldset>;
     })}
   </section>;

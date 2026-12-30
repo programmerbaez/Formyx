@@ -34,7 +34,7 @@ export function AnalysisRoute({ section, legacy }: { section: AnalysisSection; l
   const title = section === 'wiki' ? 'Wiki' : c.t('Arquitectura', 'Architecture');
   if (!c.project) return <section className="dashboard"><h1>{title}</h1><ProjectRequired>{null}</ProjectRequired></section>;
   return (
-    <Suspense fallback={<section className="dashboard" role="status"><h1>{title}</h1><p>{c.t('Cargando módulo…', 'Loading module…')}</p></section>}>
+    <Suspense fallback={<section className="dashboard" role="status" aria-live="polite"><h1>{title}</h1><p>{c.t('Cargando módulo…', 'Loading module…')}</p></section>}>
       {section === 'wiki' ? <Wiki key={c.project.id} /> : <Architecture key={c.project.id} />}
     </Suspense>
   );

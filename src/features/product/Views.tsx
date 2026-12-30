@@ -656,7 +656,7 @@ export function ProjectSettings() {
             {providers.filter((p) => p.available && p.id !== 'deepwiki').map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </label>
-        {providerError && <p role="alert" className="error-banner">{providerError}</p>}
+        {providerError && <p role="alert" className="error-banner" aria-live="assertive" aria-atomic="true">{providerError}</p>}
         <p className="muted">{c.t('Proveedor efectivo', 'Effective provider')}: {providers.find((p) => p.id === (provider === '__inherit' ? inherited : provider))?.name ?? inherited}</p>
       </div>
     </section>
@@ -1468,10 +1468,28 @@ export function Tasks({ board = false }: { board?: boolean }) {
                               </button>
                               {menu === t.id && (
                                 <div className="card-menu-list" role="menu" id={`card-menu-${t.id}`}>
-                                  <button type="button" role="menuitem" className="card-menu-item" onClick={() => { setMenu(null); setViewing(t.id); }}>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="card-menu-item"
+                                    onClick={(event) => {
+                                      event.currentTarget.closest('.card-menu')?.querySelector<HTMLButtonElement>('.card-menu-trigger')?.focus();
+                                      setMenu(null);
+                                      setViewing(t.id);
+                                    }}
+                                  >
                                     <Eye size={15} /><span>{c.t('Ver', 'View')}</span>
                                   </button>
-                                  <button type="button" role="menuitem" className="card-menu-item" onClick={() => { setMenu(null); c.edit({ table: 'tasks', row: t }); }}>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="card-menu-item"
+                                    onClick={(event) => {
+                                      event.currentTarget.closest('.card-menu')?.querySelector<HTMLButtonElement>('.card-menu-trigger')?.focus();
+                                      setMenu(null);
+                                      c.edit({ table: 'tasks', row: t });
+                                    }}
+                                  >
                                     <Pencil size={15} /><span>{c.t('Editar', 'Edit')}</span>
                                   </button>
                                 </div>
@@ -1569,7 +1587,7 @@ export function Tasks({ board = false }: { board?: boolean }) {
             }
           />
         )}
-        {pageError && <p role="alert" className="error-banner">{pageError}</p>}
+        {pageError && <p role="alert" className="error-banner" aria-live="assertive" aria-atomic="true">{pageError}</p>}
         {pageHasMore && (
           <div className="toolbar">
             <button type="button" disabled={pageLoading} onClick={() => void loadMoreTasks()}>
@@ -1724,7 +1742,7 @@ export function Activity({ limit = 5 }: { limit?: number }) {
           })}
         </ol>
       ) : <p className="home-empty-state"><Clock size={16} aria-hidden="true" />{c.t('Sin actividad en esta vista.', 'No activity in this view.')}</p>}
-      {loadError && <p role="alert" className="error-banner">{loadError}</p>}
+      {loadError && <p role="alert" className="error-banner" aria-live="assertive" aria-atomic="true">{loadError}</p>}
       {total > limit && (
         <button type="button" className="activity-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
           {expanded ? c.t('Ver menos', 'Show less') : c.t(`Ver más (${total})`, `Show more (${total})`)}

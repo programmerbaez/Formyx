@@ -184,9 +184,9 @@ export function Wiki() {
               <div style={{ width: state?.progress.files_total ? `${Math.min(100, state.progress.files_processed / state.progress.files_total * 100)}%` : '4%' }} />
             </div>
           </div>}
-          {state?.status && <p className="pill section-space" role="status">{wikiStatus[state.status] ?? state.status}</p>}
-          {state?.error && <p className="error-banner" role="alert">{state.error}</p>}
-          {loadError && <p className="error-banner" role="alert">{loadError}</p>}
+          {state?.status && <p className="pill section-space" role="status" aria-live="polite">{wikiStatus[state.status] ?? state.status}</p>}
+          {state?.error && <p className="error-banner" role="alert" aria-live="assertive" aria-atomic="true">{state.error}</p>}
+          {loadError && <p className="error-banner" role="alert" aria-live="assertive" aria-atomic="true">{loadError}</p>}
         </div>
 
         {generation ? <>

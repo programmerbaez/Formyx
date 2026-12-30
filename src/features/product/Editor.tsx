@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { ExternalLink, Link2, Unlink, X } from 'lucide-react';
 import { MarkdownEditor } from './MarkdownEditor';
 import { TaskChecklistEditor } from './TaskChecklist';
@@ -22,6 +22,7 @@ import {
   type Table,
 } from './model';
 import { ColorSwatches, IconPicker, suggestPrefix } from './ui';
+import { useDialogFocus } from './focus';
 
 type Field = {
   key: string;
@@ -57,18 +58,7 @@ function NewProjectModal({ spec, close }: { spec: Spec; close: () => void }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const modalRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    modalRef.current?.querySelector<HTMLElement>('input')?.focus();
-  }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) close();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [close, saving]);
+  useDialogFocus(true, modalRef, () => { if (!saving) close(); }, 'input:not(:disabled):not([type="hidden"])');
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -220,7 +210,7 @@ function NewProjectModal({ spec, close }: { spec: Spec; close: () => void }) {
           </div>
 
           {error && (
-            <div role="alert" className="error-banner">
+            <div role="alert" aria-live="assertive" aria-atomic="true" className="error-banner">
               {error}
             </div>
           )}
@@ -420,6 +410,12 @@ function StandardEntityModal({ spec, close }: { spec: Spec; close: () => void })
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const first = useRef<HTMLDivElement>(null);
+  useDialogFocus(
+    true,
+    first,
+    () => { if (!saving) close(); },
+    'input:not(:disabled):not([type="hidden"]), textarea:not(:disabled), select:not(:disabled), [contenteditable="true"]',
+  );
   const [commitSearch, setCommitSearch] = useState('');
   const [commitUrl, setCommitUrl] = useState('');
 
@@ -443,35 +439,6 @@ function StandardEntityModal({ spec, close }: { spec: Spec; close: () => void })
       ).filter((suggestion) => suggestion.taskId === row.id)
     : [];
 
-  useEffect(() => {
-    const node = first.current?.querySelector<HTMLElement>('input,textarea,select');
-    node?.focus();
-  }, []);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) close();
-      if (e.key === 'Tab') {
-        const items = Array.from(
-          first.current?.querySelectorAll<HTMLElement>(
-            'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled)',
-          ) ?? [],
-        );
-        if (!items.length) return;
-        const a = items[0];
-        const b = items[items.length - 1];
-        if (e.shiftKey && document.activeElement === a) {
-          e.preventDefault();
-          b.focus();
-        } else if (!e.shiftKey && document.activeElement === b) {
-          e.preventDefault();
-          a.focus();
-        }
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [close, saving]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -804,7 +771,7 @@ function StandardEntityModal({ spec, close }: { spec: Spec; close: () => void })
           )}
 
           {error && (
-            <div role="alert" className="error-banner">
+            <div role="alert" aria-live="assertive" aria-atomic="true" className="error-banner">
               {error}
             </div>
           )}

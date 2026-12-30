@@ -47,7 +47,7 @@ export function TeamSync({ project }: { project: string }) {
   return <div className="module section-space">
     <h2><Users size={16}/> {t('Colaboración de proyecto', 'Project collaboration')}</h2>
     <p className="muted">{t('Sincroniza tareas, columnas, ciclos, hitos, documentos y colaboradores mediante GitHub. Los datos locales funcionan sin conexión.', 'Sync tasks, columns, cycles, milestones, documents and collaborators through GitHub. Local data works offline.')}</p>
-    {!state ? <p role="status">{t('Cargando…', 'Loading…')}</p> : !config ? <form onSubmit={(e) => { e.preventDefault(); if (consent) void run('team_configure', { repository: repo }); }}>
+    {!state ? <p role="status" aria-live="polite">{t('Cargando…', 'Loading…')}</p> : !config ? <form onSubmit={(e) => { e.preventDefault(); if (consent) void run('team_configure', { repository: repo }); }}>
       <label>{t('Repositorio privado de colaboración', 'Private collaboration repository')}<input placeholder="owner/project-formyx" value={repo} onChange={(e) => setRepo(e.target.value)} required /></label>
       <p className="muted">{t('Crea un repositorio privado con un commit inicial en GitHub. Si el código es público, usa un repositorio independiente. Instala allí la GitHub App con permiso Contents de lectura y escritura.', 'Create a private repository with an initial commit on GitHub. If code is public, use a separate repository. Install the GitHub App there with read/write Contents permission.')}</p>
       <label className="inline-check"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />{t('Autorizo sincronizar los datos de este proyecto con el repositorio privado seleccionado.', 'I authorize syncing this project’s data with the selected private repository.')}</label>
@@ -55,7 +55,7 @@ export function TeamSync({ project }: { project: string }) {
     </form> : <>
       <div className="spread"><span className="path"><GitBranch size={14}/> {config.repository}</span><span className="pill">{config.enabled ? t('Activa', 'Active') : t('Pausada', 'Paused')}</span></div>
       <p className="muted">{t('Estado', 'Status')}: {config.status === 'ok' ? t('Sincronizado', 'Synced') : config.status === 'conflict' ? t('Conflicto', 'Conflict') : config.status === 'error' ? t('Error', 'Error') : t('Pendiente', 'Pending')}{config.synced_at ? ` · ${new Date(config.synced_at).toLocaleString()}` : ''}</p>
-      {config.error && <p role="alert">{config.error}</p>}
+      {config.error && <p role="alert" aria-live="assertive" aria-atomic="true">{config.error}</p>}
       {config.conflicts?.length > 0 && <ul>{config.conflicts.map((field) => <li key={field}><code>{field}</code></li>)}</ul>}
       <label className="inline-check"><input type="checkbox" checked={config.share_analysis} disabled={busy} onChange={(event) => {
         if (!event.target.checked || window.confirm(t('¿Publicar los informes Wiki y Arquitectura generados desde el repositorio GitHub vinculado? Los análisis de carpetas locales no se publicarán.', 'Publish Wiki and Architecture generated from the linked GitHub repository? Local-folder analyses will not be published.'))) {
@@ -78,12 +78,12 @@ export function TeamSync({ project }: { project: string }) {
       <button type="submit" disabled={busy || !login.trim() || !config}>{t('Enviar invitación', 'Send invitation')}</button>
     </form>
     {state?.members.map((m) => <div className="record-row" key={m.id}><span>@{m.login}</span><button type="button" disabled={busy} onClick={() => void run('team_member', { login: m.login, remove: true })}>{t('Quitar de la lista', 'Remove from list')}</button></div>)}
-    {notice && <p role="status">{notice}</p>}
+    {notice && <p role="status" aria-live="polite">{notice}</p>}
     <div className="spread section-space"><h3>{t('Historial compartido', 'Shared history')}</h3><button type="button" disabled={busy || !config} onClick={() => void run('team_refresh_history', {})}><RefreshCw size={14}/>{t('Actualizar historial', 'Refresh history')}</button></div>
     <p className="muted">{t('Autor GitHub, fecha y cambios publicados por sincronización. Disponible sin conexión después de descargarlo.', 'GitHub author, date and changes published by sync. Available offline after download.')}</p>
     <label>{t('Filtrar por usuario o cambio', 'Filter by user or change')}<input value={historyFilter} onChange={(e) => setHistoryFilter(e.target.value)}/></label>
     {history.filter((e) => `${e.actor} ${e.message}`.toLowerCase().includes(historyFilter.toLowerCase())).map((event) => <details className="record-row" key={event.sha}><summary><strong>{event.actor === 'unknown' ? t('Autor no identificado', 'Unknown author') : `@${event.actor}`}</strong> · {event.message.split('\n')[0]} · <small>{event.occurred_at ? new Date(event.occurred_at).toLocaleString() : ''} · {event.sha.slice(0, 7)}</small></summary><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{event.message.split('\n').slice(1).join('\n') || t('No hay detalle adicional registrado.', 'No additional detail recorded.')}</pre></details>)}
     {history.length === 0 && <p className="muted">{t('No hay historial descargado.', 'No history downloaded.')}</p>}
-    {error && <p role="alert" className="error-banner">{error}</p>}
+    {error && <p role="alert" className="error-banner" aria-live="assertive" aria-atomic="true">{error}</p>}
   </div>;
 }

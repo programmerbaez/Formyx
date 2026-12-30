@@ -46,6 +46,7 @@ import {
 } from '../features/product/Views';
 import { Automation, GitHub, Settings } from '../features/product/Settings';
 import { ProjectIcon, suggestPrefix } from '../features/product/ui';
+import { useDialogFocus } from '../features/product/focus';
 import { ProjectHeader } from '../features/product/ProjectHeader';
 import { AnalysisRoute, analysisRoutes, analysisSidebarTarget } from './analysisRoutes';
 
@@ -90,6 +91,10 @@ export function App() {
   const quickRef = useRef<HTMLDivElement>(null);
   const quickTriggerRef = useRef<HTMLButtonElement>(null);
   const quickOpenWithKeyboard = useRef<'first' | 'last' | null>(null);
+  const confirmRef = useRef<HTMLDivElement>(null);
+  const shortcutsRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(!!confirm, confirmRef, () => { if (!busy) setConfirm(null); });
+  useDialogFocus(shortcutsOpen, shortcutsRef, () => setShortcutsOpen(false));
   const restored = useRef(false);
   const autoSyncRunning = useRef(false);
   const navigate = useNavigate();
@@ -514,7 +519,7 @@ export function App() {
         <h1>Formyx</h1>
         {initialError ? (
           <>
-            <p role="alert" className="error-banner">
+            <p role="alert" aria-live="assertive" aria-atomic="true" className="error-banner">
               {initialError}
             </p>
             <p className="muted">
@@ -769,11 +774,17 @@ export function App() {
                   setQuick((v) => !v);
                 }}
                 onKeyDown={(e) => {
-                  if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) {
-                    e.preventDefault();
-                    quickOpenWithKeyboard.current = e.key === 'ArrowUp' ? 'last' : 'first';
-                    setQuick(true);
+                  if (!['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) return;
+                  e.preventDefault();
+                  if (quick) {
+                    const items = Array.from(
+                      quickRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [],
+                    );
+                    (e.key === 'ArrowUp' ? items[items.length - 1] : items[0])?.focus();
+                    return;
                   }
+                  quickOpenWithKeyboard.current = e.key === 'ArrowUp' ? 'last' : 'first';
+                  setQuick(true);
                 }}
               >
                 <Plus size={16} />
@@ -783,12 +794,12 @@ export function App() {
                   id="quick-create-menu"
                   className="quick-menu"
                   role="menu"
-                  aria-labelledby="quick-create-menu-label"
+                  aria-label={t('Crear rápido', 'Quick create')}
                   onBlur={(e) => {
                     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setQuick(false);
                   }}
                 >
-                  <div id="quick-create-menu-label" className="quick-menu-label">{t('Crear rápido', 'Quick create')}</div>
+                  <div className="quick-menu-label" aria-hidden="true">{t('Crear rápido', 'Quick create')}</div>
                   {(['tasks', 'projects', 'cycles', 'milestones', 'documents', 'workspaces'] as Table[]).map(
                     (table) => (
                       <button
@@ -796,6 +807,7 @@ export function App() {
                         role="menuitem"
                         type="button"
                         onClick={() => {
+                          quickTriggerRef.current?.focus();
                           setQuick(false);
                           edit({ table });
                         }}
@@ -835,10 +847,10 @@ export function App() {
             </div>
           </header>
 
-          {busy && <div className="busy-line" role="status" aria-label={t('Procesando', 'Working')} />}
+          {busy && <div className="busy-line" role="status" aria-live="polite" aria-label={t('Procesando', 'Working')} />}
 
           {failure && (
-            <div className="error-banner top-notice" role="alert">
+            <div className="error-banner top-notice" role="alert" aria-live="assertive" aria-atomic="true">
               <AlertCircle size={16} aria-hidden="true" />
               <span>{failure}</span>
               <button type="button" onClick={() => setFailure('')} aria-label={t('Cerrar alerta', 'Dismiss alert')}>
@@ -903,7 +915,7 @@ export function App() {
       </div>
 
       {notice && (
-        <div className="toast-floating" role="status" aria-live="polite">
+        <div className="toast-floating" role="status" aria-live="polite" aria-atomic="true">
           <CheckCircle2 size={16} aria-hidden="true" />
           <span>{notice}</span>
         </div>
@@ -925,10 +937,12 @@ export function App() {
           }}
         >
           <div
+            ref={confirmRef}
             className="modal small-modal"
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="confirm-title"
+            aria-describedby="confirm-description"
           >
             <div className="spread" style={{ marginBottom: 8 }}>
               <h2 id="confirm-title" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0 }}>
@@ -948,14 +962,14 @@ export function App() {
             <p style={{ fontWeight: 600, margin: '8px 0 4px' }}>
               {confirm.row.name ?? confirm.row.title}
             </p>
-            <p className="muted" style={{ marginTop: 4 }}>
+            <p className="muted" id="confirm-description" style={{ marginTop: 4 }}>
               {t(
                 'Esta acción es irreversible. Los datos dependientes pueden eliminarse y las asignaciones relacionadas pueden desvincularse. Crea una copia antes si necesitas conservarlos.',
                 'This action is irreversible. Dependent records may be deleted and related assignments may be unlinked. Create a backup if you need to retain them.',
               )}
             </p>
             <div className="actions" style={{ marginTop: 18 }}>
-              <button type="button" autoFocus disabled={busy} onClick={() => setConfirm(null)}>
+              <button type="button" data-autofocus disabled={busy} onClick={() => setConfirm(null)}>
                 {t('Cancelar', 'Cancel')}
               </button>
               <button
@@ -984,7 +998,7 @@ export function App() {
             if (e.target === e.currentTarget) setShortcutsOpen(false);
           }}
         >
-          <div className="modal small-modal" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+          <div ref={shortcutsRef} className="modal small-modal" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
             <div className="section-heading">
               <h2 id="shortcuts-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Keyboard size={17} />
@@ -993,7 +1007,7 @@ export function App() {
               <button
                 type="button"
                 className="icon-button"
-                autoFocus
+                data-autofocus
                 onClick={() => setShortcutsOpen(false)}
                 aria-label={t('Cerrar', 'Close')}
               >
@@ -1192,7 +1206,7 @@ function Onboarding() {
           </div>
 
           {error && (
-            <p role="alert" className="error-banner">
+            <p role="alert" aria-live="assertive" aria-atomic="true" className="error-banner">
               {error}
             </p>
           )}

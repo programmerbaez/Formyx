@@ -31,7 +31,7 @@ export function TeamInvitations() {
     <p className="muted">{t('Invitaciones privadas de la cuenta GitHub conectada. Requiere Administration de lectura/escritura en la GitHub App.', 'Private invitations for the connected GitHub account. Requires Administration read/write in the GitHub App.')}</p>
     {loaded && items.length === 0 && <p>{t('No hay invitaciones pendientes.', 'No pending invitations.')}</p>}
     {items.map((item) => <div className="record-row" key={item.id}><span>{item.repository} · @{item.inviter} · {item.permissions}</span><div className="toolbar"><button type="button" className="primary" disabled={busy} onClick={() => void respond(item, true)}>{t('Aceptar', 'Accept')}</button><button type="button" disabled={busy} onClick={() => void respond(item, false)}>{t('Rechazar', 'Decline')}</button></div></div>)}
-    {notice && <p role="status">{notice}</p>}
-    {error && <p role="alert" className="error-banner">{error}</p>}
+    {notice && <p role="status" aria-live="polite">{notice}</p>}
+    {error && <p role="alert" className="error-banner" aria-live="assertive" aria-atomic="true">{error}</p>}
   </div>;
 }

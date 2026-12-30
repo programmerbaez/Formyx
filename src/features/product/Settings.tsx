@@ -213,9 +213,9 @@ export function Settings() {
             {p.limits.map((limit) => <small className="muted" key={limit}>{limit} </small>)}
           </div>
           {p.available && <button type="button" disabled={providerState[p.id] === 'checking'} onClick={() => void checkProvider(p.id)}>{c.t('Verificar conexión', 'Check connection')}</button>}
-          {providerState[p.id]?.startsWith('error:') && <span role="alert" className="danger">{providerState[p.id]}</span>}
+          {providerState[p.id]?.startsWith('error:') && <span role="alert" className="danger" aria-live="assertive" aria-atomic="true">{providerState[p.id]}</span>}
         </article>)}
-        {providerState.error && <p role="alert" className="danger">{providerState.error}</p>}
+        {providerState.error && <p role="alert" className="danger" aria-live="assertive" aria-atomic="true">{providerState.error}</p>}
       </div>
 
       <div className="module section-space">
@@ -387,7 +387,7 @@ export function Settings() {
         </p>
 
         {error && (
-          <p role="alert" className="error-banner">
+          <p role="alert" className="error-banner" aria-live="assertive" aria-atomic="true">
             {error}
           </p>
         )}
@@ -732,7 +732,7 @@ export function GitHub({
             </span>
           )}
         </div>
-        <p className="muted" role="status">
+        <p className="muted" role="status" aria-live="polite">
           {sessionStatus === 'saved-unvalidated' ? c.t('Sesión guardada; comprobando en segundo plano…', 'Saved session; validating in background…')
             : sessionStatus === 'valid' ? c.t('Sesión válida.', 'Session valid.')
               : sessionStatus === 'renewing' ? c.t('Renovando sesión…', 'Refreshing session…')
@@ -761,7 +761,7 @@ export function GitHub({
             </button>
           </div>
         ) : !oauthEnabled ? (
-          <p role="status">{c.t('La autorización de GitHub no está disponible en esta compilación.', 'GitHub authorization is unavailable in this build.')}</p>
+          <p role="status" aria-live="polite">{c.t('La autorización de GitHub no está disponible en esta compilación.', 'GitHub authorization is unavailable in this build.')}</p>
         ) : device ? (
           <div role="status" aria-live="polite">
             <p>{c.t('Introduce este código en GitHub:', 'Enter this code on GitHub:')}</p>
@@ -779,7 +779,7 @@ export function GitHub({
             </div>
             <label><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />{c.t('Recordar sesión en el almacén seguro del sistema', 'Remember session in the system secure storage')}</label>
             <p>{c.t('Esperando confirmación…', 'Waiting for confirmation…')}</p>
-            {authError && <p role="alert">{authError}</p>}
+            {authError && <p role="alert" aria-live="assertive" aria-atomic="true">{authError}</p>}
           </div>
         ) : (
           <div>
@@ -793,7 +793,7 @@ export function GitHub({
                 polling.current = true;
               }).catch((e) => setAuthError(String(e)));
             }}>{c.t('Continuar con GitHub', 'Continue with GitHub')}</button>
-            {authError && <p role="alert">{authError}</p>}
+            {authError && <p role="alert" aria-live="assertive" aria-atomic="true">{authError}</p>}
           </div>
         )}
 
@@ -833,7 +833,7 @@ export function GitHub({
           {Object.entries(importResults).map(([id, result]) => {
             const repoId = Number(id);
             const item = repos.find((r) => r.id === repoId);
-            return item && <div className="record-row" key={`result-${id}`} role="status"><span>{item.name}: {result.message}</span>{!item.imported ? <button type="button" disabled={importBatch} onClick={() => void importRepos([repoId])}>{c.t('Reintentar', 'Retry')}</button> : result.syncPending && <button type="button" disabled={importBatch} onClick={() => void importRepos([repoId])}>{c.t('Reintentar sincronización', 'Retry sync')}</button>}</div>;
+            return item && <div className="record-row" key={`result-${id}`} role="status" aria-live="polite"><span>{item.name}: {result.message}</span>{!item.imported ? <button type="button" disabled={importBatch} onClick={() => void importRepos([repoId])}>{c.t('Reintentar', 'Retry')}</button> : result.syncPending && <button type="button" disabled={importBatch} onClick={() => void importRepos([repoId])}>{c.t('Reintentar sincronización', 'Retry sync')}</button>}</div>;
           })}
           {filteredRepos.map((r) => (
             <div className="record-row" key={r.id}>
@@ -841,7 +841,7 @@ export function GitHub({
               <span className="pill">{r.visibility || (r.private ? 'private' : 'public')}</span>
               {r.language && <span className="pill">{r.language}</span>}
               {r.imported && <StatusBadge value="completed" />}
-              {importing.includes(r.id) && <span role="status">{c.t('Importando…', 'Importing…')}</span>}
+              {importing.includes(r.id) && <span role="status" aria-live="polite">{c.t('Importando…', 'Importing…')}</span>}
               {r.description && <p className="muted">{r.description}</p>}
               {p && <button type="button" onClick={() => void c.run(() => api('save_entity', {
                 table: 'projects',

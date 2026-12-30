@@ -59,7 +59,10 @@ export function McpPanel({ project }: { project: string }) {
   return <div className="module section-space">
     <h2>MCP · {c.t('Asistentes de IA', 'AI assistants')}</h2>
     <p className="muted">{c.t('Autoriza herramientas de IA para este proyecto. Las credenciales de GitHub nunca se comparten. Los datos consultados pueden enviarse al proveedor de IA.', 'Authorize AI tools for this project. GitHub credentials are never shared. Queried data may be sent to the AI provider.')}</p>
-    {error && <p role="alert" className="error-banner">{error}</p>}
+    {error && <p role="alert" aria-live="assertive" aria-atomic="true" className="error-banner">{error}</p>}
+    <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+      {copied ? c.t('Configuración copiada al portapapeles.', 'Configuration copied to clipboard.') : ''}
+    </div>
     {!state ? <button type="button" onClick={() => void reload().catch((e) => setError(String(e)))}>{c.t('Cargar configuración', 'Load settings')}</button> : <>
       <div className="mcp-permissions">
         <label><input type="checkbox" checked={state.enabled} disabled={busy} onChange={(e) => void update({ ...state, enabled: e.target.checked })} />{c.t('Permitir conexión local y propuestas', 'Allow local connection and proposals')}</label>
@@ -82,21 +85,23 @@ export function McpPanel({ project }: { project: string }) {
       <div className="actions section-space">
         <h3>{c.t('Propuestas pendientes', 'Pending proposals')} ({state.proposals.filter((p) => p.status === 'pending').length})</h3>
         <button type="button" disabled={busy} onClick={() => void reload().catch((e) => setError(String(e)))}>{c.t('Actualizar', 'Refresh')}</button>
-        <button type="button" onClick={() => setHistory(!history)}>{history ? c.t('Ocultar historial', 'Hide history') : c.t('Ver historial', 'Show history')}</button>
+        <button type="button" aria-expanded={history} aria-controls="mcp-proposals" onClick={() => setHistory(!history)}>{history ? c.t('Ocultar historial', 'Hide history') : c.t('Ver historial', 'Show history')}</button>
       </div>
-      {state.proposals.filter((p) => history || p.status === 'pending').map((p) => <article key={p.id} className="mcp-proposal">
-        <strong>{actionName[p.action] ?? p.action}</strong>
-        <p className="muted">{p.client} · {new Date(p.created_at).toLocaleString()} · {p.status === 'pending' ? c.t('Pendiente', 'Pending') : p.status === 'approved' ? c.t('Aplicada', 'Applied') : c.t('Rechazada', 'Rejected')}</p>
-        <pre className="mcp-config">{JSON.stringify(p.payload, null, 2)}</pre>
-        {p.status === 'pending' && <div className="actions">
-          <button type="button" className="primary" disabled={busy || !state.enabled} onClick={() => void review(p.id, true)}>{c.t('Aprobar', 'Approve')}</button>
-          <button type="button" disabled={busy} onClick={() => void review(p.id, false)}>{c.t('Rechazar', 'Reject')}</button>
-        </div>}
-        {p.result_id && (p.action === 'create_cycle' || p.action === 'update_cycle'
-          ? <span className="muted">{c.t('Ciclo', 'Cycle')}: {p.result_id}</span>
-          : <button type="button" onClick={() => c.openTask(p.result_id!)}>{c.t('Ver tarea', 'View task')}</button>)}
-      </article>)}
-      {!state.proposals.some((p) => history || p.status === 'pending') && <p className="muted">{c.t('No hay propuestas.', 'No proposals.')}</p>}
+      <div id="mcp-proposals">
+        {state.proposals.filter((p) => history || p.status === 'pending').map((p) => <article key={p.id} className="mcp-proposal">
+          <strong>{actionName[p.action] ?? p.action}</strong>
+          <p className="muted">{p.client} · {new Date(p.created_at).toLocaleString()} · {p.status === 'pending' ? c.t('Pendiente', 'Pending') : p.status === 'approved' ? c.t('Aplicada', 'Applied') : c.t('Rechazada', 'Rejected')}</p>
+          <pre className="mcp-config">{JSON.stringify(p.payload, null, 2)}</pre>
+          {p.status === 'pending' && <div className="actions">
+            <button type="button" className="primary" disabled={busy || !state.enabled} onClick={() => void review(p.id, true)}>{c.t('Aprobar', 'Approve')}</button>
+            <button type="button" disabled={busy} onClick={() => void review(p.id, false)}>{c.t('Rechazar', 'Reject')}</button>
+          </div>}
+          {p.result_id && (p.action === 'create_cycle' || p.action === 'update_cycle'
+            ? <span className="muted">{c.t('Ciclo', 'Cycle')}: {p.result_id}</span>
+            : <button type="button" onClick={() => c.openTask(p.result_id!)}>{c.t('Ver tarea', 'View task')}</button>)}
+        </article>)}
+        {!state.proposals.some((p) => history || p.status === 'pending') && <p className="muted">{c.t('No hay propuestas.', 'No proposals.')}</p>}
+      </div>
     </>}
   </div>;
 }
