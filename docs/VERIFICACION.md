@@ -204,3 +204,46 @@ Comprobaciones ejecutadas en este entorno:
 - `git diff --check` — correcto.
 
 Limitaciones: las mediciones son sintéticas y locales; no se probó el WebView/Tauri nativo, Windows, otros equipos de destino ni una base real con años de historial. La instantánea acotada prioriza las tareas actualizadas recientemente; las vistas que necesiten el conjunto completo deben usar métricas agregadas o paginación. Permanecen pendientes la validación visual/teclado de listas largas y la medición en destino.
+
+## FORMY 012: auditoría de accesibilidad y navegación por teclado
+
+Revisión estática de las vistas principales, el editor de tareas y entidades, la vista de tarea, la paleta rápida, los diálogos de confirmación y atajos, el panel MCP, el editor Markdown, las listas y los tokens de los temas claro y oscuro.
+
+### Problemas encontrados y correcciones
+
+- **Foco en diálogos:** los modales de confirmar borrado y atajos no atrapaban `Tab` ni devolvían el foco al control que los abrió; el editor de entidad solo atrapaba botones, entradas, áreas de texto y selectores; el alta de proyecto y la vista de tarea no atrapaban `Tab`. Se añadió `useDialogFocus` en `src/features/product/focus.ts`: captura el elemento activo previo y el foco inicial (`data-autofocus`, selector del primer campo o primer control visible), encierra `Tab` y `Mayús+Tab` en los elementos enfocables visibles, cierra con Escape usando el callback más reciente (respeta `saving`/`busy`) y restaura el foco al origen si sigue conectado. Se aplicó a confirmación, atajos, alta de proyecto, editor de entidad y vista de tarea.
+- **Paleta rápida y menús:** al abrirla con teclado desde el botón, las flechas, Inicio/Fin y Escape navegan los `menuitem`; si ya estaba abierta con ratón, pulsar flecha enfoca el primer/último elemento en lugar de quedar en el disparador. El menú usa `aria-label` y oculta la etiqueta visual decorativa; al elegir una acción o abrir «Ver»/«Editar» desde el menú de tarjeta se enfoca el disparador superviviente para que el modal restaure allí el foco.
+- **Roles y etiquetas:** las pestañas del editor Markdown usan `role="tab"`, `aria-controls`/`aria-selected`, `tabIndex` móvil (solo la activa es tabulable) y navegación con flechas/Inicio/Fin, con `role="tabpanel"` asociado. Los ítems y criterios de tarea tienen etiquetas numeradas únicas por grupo y botones iconográficos con `aria-hidden` en el icono. La confirmación destructiva referencia su descripción con `aria-describedby`. El historial de propuestas MCP expone `aria-expanded`/`aria-controls`.
+- **Anuncios dinámicos:** todos los elementos con `role="alert"` o `role="status"` en `src` llevan ahora `aria-live` explícito; las alertas usan `assertive` y `aria-atomic="true"`, los estados usan `polite`. El toast, los errores iniciales y de onboarding, la línea de proceso y el aviso de copiado del panel MCP se anuncian sin depender de que el lector infiera el rol.
+- **Contraste y foco visible:** en tema claro el aviso `--warning` sobre fondo suave daba 4,39:1; se oscureció a `#a34b08` (5,09:1 sobre el fondo suave y 5,89:1 sobre panel). En oscuro, el botón destructivo sólido usaba texto blanco sobre `#f87171` (2,77:1); se añadió `--danger-foreground` oscuro `#18151e`, que sube a 6,52:1. El `input:focus` posterior anulaba el `outline` de la regla genérica `:focus-visible`; se restauró un contorno de 2 px del acento con desplazamiento de 2 px. La búsqueda global y el panel del editor Markdown tienen foco visible propio, y los elementos del menú rápido muestran cambio de fondo con `:focus-visible`.
+
+### Contraste medido (WCAG 2.x, luminancia relativa)
+
+Los valores se calcularon sobre los tokens CSS declarados y, en fondos suaves, mezclando el color con el panel del tema. Los colores personalizados de proyecto y los fondos de imágenes no se incluyen.
+
+| Comprobación | Tema claro | Tema oscuro |
+| --- | ---: | ---: |
+| Texto principal / panel | 17,41:1 | 14,96:1 |
+| Texto atenuado mínimo (panel, fondo, sutil, barra lateral, hover) | 5,15:1 | 5,14:1 |
+| Foco `--accent` mínimo (panel, fondo, sutil, barra lateral, hover) | 6,34:1 | 4,85:1 |
+| Acento / texto sobre acento | 7,79:1 | 6,17:1 |
+| Aviso sobre panel / fondo suave | 5,89:1 / 5,09:1 | 10,32:1 / 7,64:1 |
+| Peligro sobre panel / fondo suave | 6,06:1 / 5,18:1 | 6,23:1 / 5,09:1 |
+| Éxito sobre panel / fondo suave | 5,43:1 / 4,75:1 | 9,89:1 / 7,60:1 |
+| Texto de botón destructivo sólido | 6,06:1 | 6,52:1 |
+| Peor estado/prioridad codificado (testing / high) | 4,86:1 / 4,54:1 | 6,99:1 / 5,96:1 |
+
+El anillo de foco de 2 px supera 3:1 en todos los fondos medidos (mínimo 6,34:1 claro y 4,85:1 oscuro); los textos de estado y prioridad superan 4,5:1. El token `--border` es decorativo y no se usa como único indicador de estado.
+
+### Comprobaciones ejecutadas
+
+- `npm run check` — correcto: TypeScript y ESLint sin errores ni advertencias.
+- `npm run test` — correcto: 45 pruebas Vitest en 12 archivos, incluidas las pruebas nuevas de navegación cíclica del foco (`src/features/product/focus.test.ts`) y las pruebas de renderizado estático existentes.
+- `npm run build:web` — correcto: 1853 módulos transformados; paquete principal de 231,70 kB (63,73 kB gzip).
+- `cargo test --locked` (desde `src-tauri`) — correcto: 85 pruebas superadas y 3 ignoradas en 5 suites; sin cambios de Rust en esta tarea.
+- `python3 -m unittest discover -s tests -q` — correcto: 55 pruebas.
+- `git diff --check` — correcto.
+
+### Límites
+
+No hubo ejecución en un WebView/Tauri nativo, lector de pantalla, Windows ni otro equipo de destino; no se realizó prueba manual de recorrido completo con teclado. Las pruebas automatizadas cubren la lógica pura de índices de foco y el marcado renderizado estático, pero no existe un entorno DOM/navegador en Vitest para simular eventos de foco reales ni capturar el orden de tabulación. La revisión de contraste cubre los pares de tokens y estados enumerados, no combinaciones arbitrarias de color de proyecto, opacidades ni imágenes. No se auditaron animaciones/reducción de movimiento, zoom del sistema ni todos los flujos de todos los módulos secundarios. Este informe no constituye certificación WCAG.
