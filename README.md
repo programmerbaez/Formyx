@@ -130,7 +130,7 @@ La restauración de una copia requiere que el esquema coincida con la versión a
 - El editor es un editor Markdown por bloques, no un clon completo de Notion (sin bloques de bases de datos, multimedia remota o colaboración en vivo).
 - Las automatizaciones tienen un disparador por estado y una acción de prioridad. No existe un motor general de workflows, temporizadores o scripts.
 - El roadmap presenta hitos ordenados por fecha; no tiene dependencias entre tareas ni Gantt. Las métricas usan alcance y fechas de finalización actuales, no un historial íntegro de cambios/reaperturas. El gráfico de burndown cubre hasta 366 días.
-- La interfaz carga una instantánea local tras cambios; para bases de datos masivas conviene añadir paginación y consultas agregadas específicas. No existen mediciones de CPU/RAM ni certificación de accesibilidad. La localización inglesa es funcional en la interfaz principal; algunos errores de Rust y etiquetas técnicas están en español.
+- La interfaz combina una instantánea local acotada (hasta 500 tareas, 500 actividades de tareas, 500 registros de actividad y 1000 commits) con comandos paginados para tareas y actividad y consultas agregadas para métricas y progreso; Tareas y Actividad cargan más elementos bajo demanda. Las mediciones locales de referencia y sus límites están en `docs/VERIFICACION.md`. No existen mediciones en todos los equipos de destino ni certificación de accesibilidad. La localización inglesa es funcional en la interfaz principal; algunos errores de Rust y etiquetas técnicas están en español.
 - No hay telemetría propia ni autoupdater remoto. Las auditorías de dependencias y firma deben realizarse antes de producción.
 
 ## Documentación

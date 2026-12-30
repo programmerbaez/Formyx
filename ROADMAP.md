@@ -32,4 +32,4 @@ Propuesta no garantizada: **1.1.0** para consolidar la Wiki/Architecture local, 
 
 ## Ampliaciones no incluidas
 
-OAuth Device Flow y almacenamiento persistente seguro de credenciales; sincronización incremental y bidireccional con resolución de conflictos; colaboración remota en vivo o fusión de espacios; reglas avanzadas; editor de bloques ricos; Gantt y dependencias; historial de alcance y métricas históricas; paginación de grandes conjuntos de datos locales; distribución firmada y actualizaciones. El listado de repositorios GitHub sí ofrece paginación progresiva. Estas funciones no deben anunciarse como disponibles en esta candidata.
+OAuth Device Flow y almacenamiento persistente seguro de credenciales; sincronización incremental y bidireccional con resolución de conflictos; colaboración remota en vivo o fusión de espacios; reglas avanzadas; editor de bloques ricos; Gantt y dependencias; historial de alcance y métricas históricas; distribución firmada y actualizaciones. El listado de repositorios GitHub sí ofrece paginación progresiva. Estas funciones no deben anunciarse como disponibles en esta candidata.

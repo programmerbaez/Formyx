@@ -178,3 +178,29 @@ Comprobaciones ejecutadas en este entorno:
 - `git diff --check` — correcto.
 
 No se ejecutaron llamadas reales a la API de GitHub para invitados ni pruebas en un WebView Tauri nativo. La migración 014 se aplicará con respaldo automático al abrir la aplicación sobre una base en esquema 13.
+
+## FORMY 013: paginación y consultas agregadas para bases grandes (migración 015)
+
+La migración 015 añade únicamente índices aditivos para tareas, actividad, historial y commits; no transforma datos. La instantánea `snapshot` queda acotada a las 500 tareas actualizadas más recientemente (devueltas en orden de tablero), 500 actividades de tareas, 500 registros de actividad y 1000 commits. Los comandos nuevos son `tasks_page_cmd` (página predeterminada de 50), `activity_page_cmd` (20) y `metrics_cmd` (agregados por proyecto, estado, prioridad, asignación, serie diaria, vencimientos, semana, ciclos e hitos). Tareas y Actividad cargan más páginas bajo demanda; inicio, proyectos, ciclos, roadmap y analítica consumen las métricas agregadas. `tests/test_large_dataset_schema.py` aplica 001–014, inserta datos, aplica 015 y comprueba los ocho índices y la conservación de filas.
+
+Medición local reproducible con `cargo test --locked --lib paging::tests::bench_snapshot_before -- --ignored --nocapture` y `...::bench_snapshot_after...` (tres ejecuciones consecutivas por variante, mediana; compilación debug en macOS Monterey Intel). El fixture temporal contiene 3000 tareas, 3000 actividades de tareas, 2000 registros de actividad y 1000 commits. La variante «antes» elimina los índices 015 y lee tablas completas con las consultas anteriores; «después» aplica 015 y usa la instantánea acotada. El tiempo mide la llamada a `snapshot`/consulta, los bytes son el JSON serializado y la RSS es el proceso de prueba después de serializar (`ps -o rss=`), sin WebView ni interfaz.
+
+| Medición | Antes (mediana) | Después (mediana) | Cambio |
+| --- | ---: | ---: | ---: |
+| Instantánea JSON | 2 557 531 bytes | 883 545 bytes | -65,45 % |
+| Tiempo de instantánea | 111,89 ms | 81,83 ms | -26,87 % |
+| RSS del proceso | 30 824 KB | 21 344 KB | -30,76 % |
+| `tasks_page` (50 de 3000) | — | 4,57 ms | — |
+| `activity_page` (20 de 6000 eventos) | — | 44,69 ms | — |
+| `metrics` (1 proyecto) | — | 38,74 ms | — |
+
+Comprobaciones ejecutadas en este entorno:
+
+- `npm run check` — correcto (TypeScript y ESLint sin errores ni advertencias).
+- `npm run test` — correcto: 41 pruebas Vitest en 11 archivos.
+- `npm run build:web` — correcto: 1852 módulos transformados.
+- `cargo test --locked` — correcto: 85 pruebas superadas y 3 ignoradas (incluidas las dos mediciones ignoradas por defecto) en 5 suites.
+- `python3 -m unittest discover -s tests -q` — correcto: 55 pruebas, incluida `tests/test_large_dataset_schema.py`.
+- `git diff --check` — correcto.
+
+Limitaciones: las mediciones son sintéticas y locales; no se probó el WebView/Tauri nativo, Windows, otros equipos de destino ni una base real con años de historial. La instantánea acotada prioriza las tareas actualizadas recientemente; las vistas que necesiten el conjunto completo deben usar métricas agregadas o paginación. Permanecen pendientes la validación visual/teclado de listas largas y la medición en destino.
