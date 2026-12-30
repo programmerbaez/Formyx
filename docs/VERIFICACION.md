@@ -346,3 +346,18 @@ Comprobaciones ejecutadas:
 - `git diff --check` — correcto.
 
 Límites: no se ejecutó la aplicación nativa Tauri/WebView ni una navegación manual en navegador real; la comprobación de rutas es de importación de módulos y del grafo de chunks generado por Vite. `npm run dev:web` no tiene backend SQLite/Tauri, por lo que la carga funcional completa de cada ruta sigue pendiente de validación nativa.
+
+## Migración de React Router 7 y auditoría de seguridad
+
+`react-router-dom` y `react-router` están fijados en `7.18.8` en `package.json` y `package-lock.json`, sustituyendo la rama 6.30.6 afectada por redirección abierta, ReDoS en `matchPath`/`matchRoutes` e inyección de constructor en hidratación SSR. La aplicación mantiene `HashRouter`, `Routes`/`Route`, `Link`/`NavLink`, `Navigate`, `useNavigate` y `useLocation`; las pruebas de rutas usan `StaticRouter` y `matchRoutes` de la versión 7. No fue necesario cambiar componentes ni alias: `/wiki`, `/architecture` y las rutas contextuales `/projects/:projectId/wiki` y `/projects/:projectId/architecture` conservan su resolución y redirección heredada.
+
+Comprobaciones ejecutadas:
+
+- `npm ls react-router-dom react-router --depth=1` — `react-router-dom@7.18.8` y `react-router@7.18.8`.
+- `npm audit --omit=dev` — 0 vulnerabilidades (`info`, `low`, `moderate`, `high`, `critical`: 0).
+- `npm run check` — correcto: TypeScript y ESLint sin errores.
+- `npm run test` — correcto: 66 pruebas Vitest en 14 archivos, incluidas las pruebas de alias y rutas de `src/app/analysisRoutes.test.tsx`.
+- `npm run build:web` — correcto: 1867 módulos transformados; chunk principal de 51,88 kB y sin avisos de tamaño.
+- `git diff --check` — correcto.
+
+Límites: no se realizó una navegación manual en la aplicación Tauri/WebView ni en un navegador real; la verificación cubre compilación, auditoría y pruebas automatizadas de rutas y alias. La instalación limpia con `npm ci` en otro entorno y la validación nativa siguen pendientes.
