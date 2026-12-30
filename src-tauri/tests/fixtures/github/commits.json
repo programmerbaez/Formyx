@@ -1,0 +1,56 @@
+{
+  "pages": [
+    {
+      "status": 200,
+      "headers": {
+        "etag": "\"commits-page-1-v1\"",
+        "x-ratelimit-remaining": "55",
+        "link": "<https://api.github.com/repos/acme/demo/commits?per_page=100&page=2>; rel=\"next\""
+      },
+      "body": [
+        {
+          "sha": "1111111111111111111111111111111111111111",
+          "html_url": "https://github.com/acme/demo/commit/1111111111111111111111111111111111111111",
+          "commit": {
+            "message": "feat: añadir inicio de sesión",
+            "author": {
+              "name": "Ana Pérez",
+              "email": "ana@example.com",
+              "date": "2026-01-12T09:00:00Z"
+            }
+          },
+          "author": {
+            "login": "ana",
+            "avatar_url": "https://avatars.githubusercontent.com/u/1?v=4"
+          }
+        }
+      ]
+    },
+    {
+      "status": 200,
+      "headers": {
+        "etag": "\"commits-page-2-v1\"",
+        "x-ratelimit-remaining": "54",
+        "link": "<https://api.github.com/repos/acme/demo/commits?per_page=100&page=1>; rel=\"prev\""
+      },
+      "body": [
+        {
+          "sha": "2222222222222222222222222222222222222222",
+          "html_url": "https://github.com/acme/demo/commit/2222222222222222222222222222222222222222",
+          "commit": {
+            "message": "fix: ajustar pruebas",
+            "author": {
+              "name": "Luis Gómez",
+              "email": "luis@example.com",
+              "date": "2026-01-13T09:00:00Z"
+            }
+          },
+          "author": {
+            "login": "luis",
+            "avatar_url": "https://avatars.githubusercontent.com/u/2?v=4"
+          }
+        }
+      ]
+    }
+  ]
+}

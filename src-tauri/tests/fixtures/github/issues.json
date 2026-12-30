@@ -1,0 +1,51 @@
+{
+  "pages": [
+    {
+      "status": 200,
+      "headers": {
+        "etag": "\"issues-page-1-v1\"",
+        "x-ratelimit-remaining": "59",
+        "link": "<https://api.github.com/repos/acme/demo/issues?state=all&per_page=100&page=2>; rel=\"next\""
+      },
+      "body": [
+        {
+          "number": 11,
+          "title": "Error al iniciar sesión",
+          "state": "open",
+          "html_url": "https://github.com/acme/demo/issues/11",
+          "body": "La sesión caduca antes de tiempo.",
+          "updated_at": "2026-01-10T10:00:00Z"
+        },
+        {
+          "number": 12,
+          "title": "PR incluido en /issues",
+          "state": "open",
+          "html_url": "https://github.com/acme/demo/pull/12",
+          "body": "",
+          "updated_at": "2026-01-11T10:00:00Z",
+          "pull_request": {
+            "url": "https://api.github.com/repos/acme/demo/pulls/12"
+          }
+        }
+      ]
+    },
+    {
+      "status": 200,
+      "headers": {
+        "etag": "\"issues-page-2-v1\"",
+        "x-ratelimit-remaining": "58",
+        "link": "<https://api.github.com/repos/acme/demo/issues?state=all&per_page=100&page=1>; rel=\"prev\""
+      },
+      "body": [
+        {
+          "number": 13,
+          "title": "Mejorar documentación",
+          "state": "closed",
+          "html_url": "https://github.com/acme/demo/issues/13",
+          "body": "Añadir ejemplos.",
+          "updated_at": "2026-01-12T10:00:00Z"
+        }
+      ]
+    }
+  ]
+}

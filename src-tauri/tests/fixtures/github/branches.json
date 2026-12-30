@@ -1,0 +1,36 @@
+{
+  "pages": [
+    {
+      "status": 200,
+      "headers": {
+        "etag": "\"branches-page-1-v1\"",
+        "x-ratelimit-remaining": "53",
+        "link": "<https://api.github.com/repos/acme/demo/branches?per_page=100&page=2>; rel=\"next\""
+      },
+      "body": [
+        {
+          "name": "main",
+          "commit": {
+            "sha": "1111111111111111111111111111111111111111"
+          }
+        }
+      ]
+    },
+    {
+      "status": 200,
+      "headers": {
+        "etag": "\"branches-page-2-v1\"",
+        "x-ratelimit-remaining": "52",
+        "link": "<https://api.github.com/repos/acme/demo/branches?per_page=100&page=1>; rel=\"prev\""
+      },
+      "body": [
+        {
+          "name": "feature/login",
+          "commit": {
+            "sha": "2222222222222222222222222222222222222222"
+          }
+        }
+      ]
+    }
+  ]
+}

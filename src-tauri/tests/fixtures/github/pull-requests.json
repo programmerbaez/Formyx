@@ -1,0 +1,40 @@
+{
+  "pages": [
+    {
+      "status": 200,
+      "headers": {
+        "etag": "\"pulls-page-1-v1\"",
+        "x-ratelimit-remaining": "57",
+        "link": "<https://api.github.com/repos/acme/demo/pulls?state=all&per_page=100&page=2>; rel=\"next\""
+      },
+      "body": [
+        {
+          "number": 21,
+          "title": "Corregir inicio de sesión",
+          "state": "open",
+          "html_url": "https://github.com/acme/demo/pull/21",
+          "body": "Evita que la sesión caduque antes de tiempo.",
+          "updated_at": "2026-01-13T10:00:00Z"
+        }
+      ]
+    },
+    {
+      "status": 200,
+      "headers": {
+        "etag": "\"pulls-page-2-v1\"",
+        "x-ratelimit-remaining": "56",
+        "link": "<https://api.github.com/repos/acme/demo/pulls?state=all&per_page=100&page=1>; rel=\"prev\""
+      },
+      "body": [
+        {
+          "number": 22,
+          "title": "Actualizar dependencias",
+          "state": "closed",
+          "html_url": "https://github.com/acme/demo/pull/22",
+          "body": "Revisión semanal.",
+          "updated_at": "2026-01-14T10:00:00Z"
+        }
+      ]
+    }
+  ]
+}

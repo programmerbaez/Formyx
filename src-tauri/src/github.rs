@@ -474,14 +474,35 @@ fn client() -> AppResult<Client> {
         .map_err(|_| err("No se pudo preparar la conexión."))
 }
 
+#[derive(Debug)]
 struct FetchResponse {
     etag: Option<String>,
     rate_remaining: Option<i64>,
     body: Option<Value>,
+    has_next: Option<bool>,
 }
 const MAX_RETRIES: usize = 2;
 const MAX_RETRY_WAIT: Duration = Duration::from_secs(3600);
 const MAX_CATEGORY_PAGES: u32 = 100;
+
+fn parse_link_next(value: Option<&str>) -> Option<bool> {
+    let value = value.filter(|v| !v.trim().is_empty())?;
+    Some(value.split(',').any(|part| {
+        let lower = part.to_ascii_lowercase();
+        lower.contains("rel=\"next\"") || lower.contains("rel=next")
+    }))
+}
+
+fn response_error(status: u16, rate_remaining: Option<i64>, has_retry_after: bool) -> AppError {
+    match status {
+        401 => AppError::new("auth_required", "Credenciales inválidas o vencidas."),
+        403 if rate_remaining == Some(0) || has_retry_after => AppError::new("rate_limit", "Límite de API alcanzado."),
+        403 => AppError::new("permission", "Permiso insuficiente."),
+        429 => AppError::new("rate_limit", "Límite de API alcanzado."),
+        404 => AppError::new("remote_unavailable", "Recurso no encontrado o sin acceso."),
+        _ => AppError::new("github", "GitHub devolvió un error."),
+    }
+}
 
 fn retry_delay(status: u16, retry_after: Option<Duration>, reset: Option<SystemTime>, rate_remaining: Option<i64>, attempt: usize) -> Option<Duration> {
     let limited = status == 429 || (status == 403 && (retry_after.is_some() || rate_remaining == Some(0)));
@@ -553,6 +574,7 @@ fn get_conditional_retry(
         .get("x-ratelimit-remaining")
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.parse::<i64>().ok());
+    let has_next = parse_link_next(resp.headers().get("link").and_then(|v| v.to_str().ok()));
 
     if let Some(delay) = retry_delay(status, retry_after, rate_reset, rate_remaining, attempt) {
         wait_retry(delay, cancel)?;
@@ -563,17 +585,11 @@ fn get_conditional_retry(
             etag: next_etag.or_else(|| etag.map(|s| s.to_owned())),
             rate_remaining,
             body: None,
+            has_next,
         });
     }
     if status != 200 {
-        return Err(match status {
-            401 => AppError::new("auth_required", "Credenciales inválidas o vencidas."),
-            403 if rate_remaining == Some(0) || retry_after.is_some() => AppError::new("rate_limit", "Límite de API alcanzado."),
-            403 => AppError::new("permission", "Permiso insuficiente."),
-            429 => AppError::new("rate_limit", "Límite de API alcanzado."),
-            404 => AppError::new("remote_unavailable", "Recurso no encontrado o sin acceso."),
-            _ => AppError::new("github", "GitHub devolvió un error."),
-        });
+        return Err(response_error(status, rate_remaining, retry_after.is_some()));
     }
     let mut bytes = Vec::new();
     resp.take(20_000_001)
@@ -588,6 +604,7 @@ fn get_conditional_retry(
         etag: next_etag,
         rate_remaining,
         body: Some(body),
+        has_next,
     })
     }
     unreachable!("retry attempts are bounded")
@@ -2149,6 +2166,92 @@ fn normalize(kind: &str, v: &Value, repo: &str) -> Option<Item> {
     })
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum CategoryPageOutcome {
+    Items { count: usize, has_more: bool },
+    NotModified,
+    InvalidFormat(String),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum CategoryNextPage {
+    Continue,
+    Done,
+    LimitReached,
+}
+
+fn category_next_page(page: u32, outcome: &CategoryPageOutcome) -> CategoryNextPage {
+    let has_more = match outcome {
+        CategoryPageOutcome::Items { has_more, .. } => *has_more,
+        CategoryPageOutcome::NotModified => true,
+        CategoryPageOutcome::InvalidFormat(_) => false,
+    };
+    if !has_more {
+        CategoryNextPage::Done
+    } else if page >= MAX_CATEGORY_PAGES {
+        CategoryNextPage::LimitReached
+    } else {
+        CategoryNextPage::Continue
+    }
+}
+
+fn apply_category_page(
+    db: &Database,
+    project: &str,
+    repo: &str,
+    repo_key: &str,
+    kind: &str,
+    resource_key: &str,
+    response: &FetchResponse,
+) -> AppResult<CategoryPageOutcome> {
+    let Some(body) = response.body.as_ref() else {
+        db.with_connection(|c| {
+            upsert_sync_state(c, project, resource_key, response.etag.as_deref(), "not_modified", None)
+        })?;
+        return Ok(CategoryPageOutcome::NotModified);
+    };
+    let values = if kind == "runs" {
+        body["workflow_runs"].as_array()
+    } else {
+        body.as_array()
+    };
+    let Some(values) = values else {
+        let warning = format!("{kind}: formato inesperado");
+        db.with_connection(|c| {
+            upsert_sync_state(c, project, resource_key, None, "error", Some(&warning))
+        })?;
+        return Ok(CategoryPageOutcome::InvalidFormat(warning));
+    };
+    let items = values.iter().filter_map(|value| normalize(kind, value, repo_key)).collect::<Vec<_>>();
+    let item_count = items.len();
+    let has_more = response.has_next.unwrap_or(values.len() >= 100);
+    let etag = response.etag.as_deref();
+    db.with_connection(|c| {
+        let tx = c.transaction()?;
+        let current: String = tx.query_row("SELECT repository_url FROM projects WHERE id=?1", [project], |r| r.get(0))?;
+        if current != repo {
+            return Err(err("El repositorio cambió durante la sincronización."));
+        }
+        upsert_cache_items(&tx, project, items)?;
+        upsert_sync_state(&tx, project, resource_key, etag, "ok", None)?;
+        tx.commit()?;
+        Ok(())
+    })?;
+    Ok(CategoryPageOutcome::Items { count: item_count, has_more })
+}
+
+fn apply_category_error(db: &Database, project: &str, resource_key: &str, error: &AppError) -> AppResult<()> {
+    db.with_connection(|c| {
+        upsert_sync_state(c, project, resource_key, None, sync_error_status(&error.code), Some(&error.message))
+    })
+}
+
+fn apply_category_limit(db: &Database, project: &str, kind: &str, resource_key: &str) -> AppResult<String> {
+    let warning = format!("{kind}: límite local de páginas alcanzado");
+    db.with_connection(|c| upsert_sync_state(c, project, resource_key, None, "partial", Some(&warning)))?;
+    Ok(warning)
+}
+
 #[tauri::command]
 pub async fn github_sync(
     db: tauri::State<'_, Database>,
@@ -2249,60 +2352,38 @@ async fn github_sync_inner(db: &Database, session: &Session, project: String, ca
                 Err(e) => {
                     warnings.push(format!("{kind}: {}", e.message));
                     partial.push(kind.to_owned());
-                    db.with_connection(|c| {
-                        upsert_sync_state(c, &project, &resource_key, None, sync_error_status(&e.code), Some(&e.message))
-                    })?;
+                    apply_category_error(db, &project, &resource_key, &e)?;
                     break;
                 }
             };
             check_cancel(&cancel)?;
-            let page_status = if response.body.is_some() { "ok" } else { "not_modified" };
-            let Some(body) = response.body else {
-                db.with_connection(|c| {
-                    upsert_sync_state(c, &project, &resource_key, response.etag.as_deref(), page_status, None)
-                })?;
-                page += 1;
-                continue;
-            };
-            let values = if kind == "runs" {
-                body["workflow_runs"].as_array()
-            } else {
-                body.as_array()
-            };
-            let Some(values) = values else {
-                let warning = format!("{kind}: formato inesperado");
-                warnings.push(warning.clone());
-                partial.push(kind.to_owned());
-                db.with_connection(|c| {
-                    upsert_sync_state(c, &project, &resource_key, None, "error", Some(&warning))
-                })?;
-                break;
-            };
-            let items = values.iter().filter_map(|value| normalize(kind, value, &repo_key)).collect::<Vec<_>>();
-            let item_count = items.len();
-            db.with_connection(|c| {
-                let tx = c.transaction()?;
-                let current: String = tx.query_row("SELECT repository_url FROM projects WHERE id=?1", [&project], |r| r.get(0))?;
-                if current != repo {
-                    return Err(err("El repositorio cambió durante la sincronización."));
+            let outcome = apply_category_page(
+                db,
+                &project,
+                &repo,
+                &repo_key,
+                kind,
+                &resource_key,
+                &response,
+            )?;
+            match &outcome {
+                CategoryPageOutcome::Items { count: item_count, .. } => count += *item_count,
+                CategoryPageOutcome::InvalidFormat(warning) => {
+                    warnings.push(warning.clone());
+                    partial.push(kind.to_owned());
                 }
-                upsert_cache_items(&tx, &project, items)?;
-                upsert_sync_state(&tx, &project, &resource_key, response.etag.as_deref(), page_status, None)?;
-                tx.commit()?;
-                Ok(())
-            })?;
-            count += item_count;
-            if values.len() < 100 {
-                break;
+                CategoryPageOutcome::NotModified => {}
             }
-            if page >= MAX_CATEGORY_PAGES {
-                let warning = format!("{kind}: límite local de páginas alcanzado");
-                warnings.push(warning.clone());
-                partial.push(kind.to_owned());
-                db.with_connection(|c| upsert_sync_state(c, &project, &resource_key, None, "partial", Some(&warning)))?;
-                break;
+            match category_next_page(page, &outcome) {
+                CategoryNextPage::Continue => page += 1,
+                CategoryNextPage::Done => break,
+                CategoryNextPage::LimitReached => {
+                    let warning = apply_category_limit(db, &project, kind, &resource_key)?;
+                    warnings.push(warning);
+                    partial.push(kind.to_owned());
+                    break;
+                }
             }
-            page += 1;
         }
     }
     Ok(json!({"count": count, "partial": partial, "warnings": warnings}))
@@ -2418,6 +2499,99 @@ pub fn github_cancel_sync(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const FIXTURE_PROJECT: &str = "11111111-1111-4111-8111-111111111111";
+    const FIXTURE_REPO_URL: &str = "https://github.com/acme/demo";
+    const FIXTURE_REPO_KEY: &str = "acme/demo";
+
+    fn fixture_pages(name: &str) -> Vec<Value> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/github")
+            .join(name);
+        let raw = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("no se pudo leer {}: {error}", path.display()));
+        let document: Value = serde_json::from_str(&raw).expect("fixture JSON válido");
+        document["pages"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{name} debe contener pages[]"))
+            .clone()
+    }
+
+    fn fixture_response(value: &Value) -> AppResult<FetchResponse> {
+        let status = value["status"].as_u64().expect("status de fixture") as u16;
+        let headers = &value["headers"];
+        let etag = headers.get("etag").and_then(Value::as_str).map(str::to_owned);
+        let rate_remaining = headers
+            .get("x-ratelimit-remaining")
+            .and_then(Value::as_str)
+            .and_then(|raw| raw.parse::<i64>().ok());
+        let retry_after = headers.get("retry-after").and_then(Value::as_str);
+        let has_next = parse_link_next(headers.get("link").and_then(Value::as_str));
+        if status == 304 {
+            return Ok(FetchResponse { etag, rate_remaining, body: None, has_next });
+        }
+        if status != 200 {
+            return Err(response_error(status, rate_remaining, retry_after.is_some()));
+        }
+        Ok(FetchResponse {
+            etag,
+            rate_remaining,
+            body: value.get("body").cloned(),
+            has_next,
+        })
+    }
+
+    fn fixture_db() -> (Database, std::path::PathBuf) {
+        let root = std::env::temp_dir().join(format!("formyx-github-fixtures-{}", domain::new_id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let db = Database::open(&root.join("github.sqlite3")).unwrap();
+        const WORKSPACE_ID: &str = "33333333-3333-4333-8333-333333333333";
+        db.with_connection(|c| {
+            c.execute("INSERT INTO workspaces(id,name) VALUES (?1,'GitHub fixtures')", [WORKSPACE_ID])?;
+            c.execute(
+                "INSERT INTO projects(id,workspace_id,name,prefix,repository_url) VALUES (?1,?2,'Demo','FIX',?3)",
+                [FIXTURE_PROJECT, WORKSPACE_ID, FIXTURE_REPO_URL],
+            )?;
+            c.execute("INSERT INTO project_sequences(project_id) VALUES (?1)", [FIXTURE_PROJECT])?;
+            Ok(())
+        })
+        .unwrap();
+        (db, root)
+    }
+
+    fn fixture_cache_rows(db: &Database) -> Vec<Value> {
+        db.with_connection(|c| {
+            let mut stmt = c.prepare(
+                "SELECT kind,remote_key,title,state,url,body,updated_at FROM github_cache WHERE project_id=?1 ORDER BY kind,remote_key",
+            )?;
+            let rows = stmt
+                .query_map([FIXTURE_PROJECT], |row| {
+                    Ok(json!({
+                        "kind": row.get::<_, String>(0)?,
+                        "key": row.get::<_, String>(1)?,
+                        "title": row.get::<_, String>(2)?,
+                        "state": row.get::<_, String>(3)?,
+                        "url": row.get::<_, String>(4)?,
+                        "body": row.get::<_, String>(5)?,
+                        "updated": row.get::<_, String>(6)?,
+                    }))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .unwrap()
+    }
+
+    fn fixture_sync_state(db: &Database, resource_key: &str) -> (Option<String>, String, Option<String>) {
+        db.with_connection(|c| {
+            Ok(c.query_row(
+                "SELECT etag,last_status,last_error FROM github_sync_state WHERE project_id=?1 AND resource_key=?2",
+                [FIXTURE_PROJECT, resource_key],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )?)
+        })
+        .unwrap()
+    }
 
     #[test]
     fn official_client_id_is_default_and_can_be_overridden() {
@@ -2653,6 +2827,280 @@ mod tests {
         ).unwrap();
         assert_eq!(etag.as_deref(), Some("tag-v2"));
         assert!(after.unwrap() >= synced);
+    }
+
+    #[test]
+    fn github_fixtures_parse_paginated_resources_and_keep_cache_on_304() {
+        let (db, root) = fixture_db();
+        let fixtures: [(&str, &str, Vec<(&str, &str)>); 4] = [
+            (
+                "issues",
+                "issues.json",
+                vec![
+                    ("acme/demo:11", "Error al iniciar sesión"),
+                    ("acme/demo:13", "Mejorar documentación"),
+                ],
+            ),
+            (
+                "pulls",
+                "pull-requests.json",
+                vec![
+                    ("acme/demo:21", "Corregir inicio de sesión"),
+                    ("acme/demo:22", "Actualizar dependencias"),
+                ],
+            ),
+            (
+                "commits",
+                "commits.json",
+                vec![
+                    (
+                        "acme/demo:1111111111111111111111111111111111111111",
+                        "feat: añadir inicio de sesión",
+                    ),
+                    (
+                        "acme/demo:2222222222222222222222222222222222222222",
+                        "fix: ajustar pruebas",
+                    ),
+                ],
+            ),
+            (
+                "branches",
+                "branches.json",
+                vec![("acme/demo:feature/login", "feature/login"), ("acme/demo:main", "main")],
+            ),
+        ];
+
+        for (kind, fixture_name, expected) in fixtures {
+            let pages = fixture_pages(fixture_name);
+            assert_eq!(pages.len(), 2, "{fixture_name} debe tener dos páginas");
+            let mut page = 1u32;
+            let mut counts = Vec::new();
+            let mut etags = Vec::new();
+            loop {
+                let index = (page - 1) as usize;
+                let response = fixture_response(&pages[index]).unwrap();
+                etags.push(response.etag.clone());
+                assert_eq!(response.has_next, Some(page == 1), "{fixture_name} página {page}");
+                let resource_key = format!("{kind}:page:{page}");
+                let outcome = apply_category_page(
+                    &db,
+                    FIXTURE_PROJECT,
+                    FIXTURE_REPO_URL,
+                    FIXTURE_REPO_KEY,
+                    kind,
+                    &resource_key,
+                    &response,
+                )
+                .unwrap();
+                let count = match &outcome {
+                    CategoryPageOutcome::Items { count, has_more } => {
+                        assert_eq!(*has_more, page == 1, "{fixture_name} página {page}");
+                        *count
+                    }
+                    other => panic!("resultado inesperado en {fixture_name}: {other:?}"),
+                };
+                counts.push(count);
+                match category_next_page(page, &outcome) {
+                    CategoryNextPage::Continue => page += 1,
+                    CategoryNextPage::Done => break,
+                    other => panic!("siguiente página inesperada en {fixture_name}: {other:?}"),
+                }
+            }
+            assert_eq!(page, 2, "{fixture_name} debe detenerse en la segunda página");
+            assert_eq!(counts, vec![1, 1], "{fixture_name}");
+            for (index, expected_etag) in etags.iter().enumerate() {
+                let resource_key = format!("{kind}:page:{}", index + 1);
+                let (etag, status, _) = fixture_sync_state(&db, &resource_key);
+                assert_eq!(etag.as_ref(), expected_etag.as_ref(), "{fixture_name} {resource_key}");
+                assert_eq!(status, "ok");
+            }
+            let cached = fixture_cache_rows(&db)
+                .into_iter()
+                .filter(|row| row["kind"] == kind)
+                .map(|row| {
+                    (
+                        row["key"].as_str().unwrap().to_owned(),
+                        row["title"].as_str().unwrap().to_owned(),
+                    )
+                })
+                .collect::<Vec<_>>();
+            let expected = expected
+                .into_iter()
+                .map(|(key, title)| (key.to_owned(), title.to_owned()))
+                .collect::<Vec<_>>();
+            assert_eq!(cached, expected, "{fixture_name}");
+        }
+
+        let commit_pages = fixture_pages("commits.json");
+        let commit = parse_commit_value(&commit_pages[0]["body"][0], FIXTURE_REPO_KEY, "main", false)
+            .expect("el fixture de commits debe ser válido");
+        assert_eq!(commit.message, "feat: añadir inicio de sesión");
+        assert_eq!(commit.author_name, "Ana Pérez");
+        assert_eq!(commit.author_login, "ana");
+
+        let before_not_modified = fixture_cache_rows(&db);
+        assert_eq!(before_not_modified.len(), 8);
+        let not_modified = fixture_response(&json!({
+            "status": 304,
+            "headers": {"etag": "\"issues-page-1-v1\""}
+        }))
+        .unwrap();
+        let outcome = apply_category_page(
+            &db,
+            FIXTURE_PROJECT,
+            FIXTURE_REPO_URL,
+            FIXTURE_REPO_KEY,
+            "issues",
+            "issues:page:1",
+            &not_modified,
+        )
+        .unwrap();
+        assert_eq!(outcome, CategoryPageOutcome::NotModified);
+        assert_eq!(fixture_cache_rows(&db), before_not_modified);
+        let (etag, status, error) = fixture_sync_state(&db, "issues:page:1");
+        assert_eq!(etag.as_deref(), Some("\"issues-page-1-v1\""));
+        assert_eq!(status, "not_modified");
+        assert_eq!(error, None);
+
+        drop(db);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn github_fixture_errors_and_rate_limits_preserve_cached_data() {
+        let (db, root) = fixture_db();
+        for (kind, fixture_name) in [
+            ("issues", "issues.json"),
+            ("pulls", "pull-requests.json"),
+            ("commits", "commits.json"),
+            ("branches", "branches.json"),
+        ] {
+            let pages = fixture_pages(fixture_name);
+            let response = fixture_response(&pages[0]).unwrap();
+            let resource_key = format!("{kind}:page:1");
+            let outcome = apply_category_page(
+                &db,
+                FIXTURE_PROJECT,
+                FIXTURE_REPO_URL,
+                FIXTURE_REPO_KEY,
+                kind,
+                &resource_key,
+                &response,
+            )
+            .unwrap();
+            assert!(matches!(outcome, CategoryPageOutcome::Items { .. }));
+        }
+        let before = fixture_cache_rows(&db);
+        assert_eq!(before.len(), 4);
+
+        let rate_limit = fixture_response(&json!({
+            "status": 403,
+            "headers": {
+                "x-ratelimit-remaining": "0",
+                "x-ratelimit-reset": "1767225600"
+            },
+            "body": {"message": "API rate limit exceeded"}
+        }))
+        .unwrap_err();
+        assert_eq!(rate_limit.code, "rate_limit");
+        apply_category_error(&db, FIXTURE_PROJECT, "issues:page:1", &rate_limit).unwrap();
+        assert_eq!(fixture_cache_rows(&db), before);
+        let (etag, status, error) = fixture_sync_state(&db, "issues:page:1");
+        assert_eq!(etag.as_deref(), Some("\"issues-page-1-v1\""));
+        assert_eq!(status, "error");
+        assert!(error.unwrap_or_default().contains("Límite"));
+
+        let too_many = fixture_response(&json!({
+            "status": 429,
+            "headers": {"retry-after": "60"},
+            "body": {"message": "slow down"}
+        }))
+        .unwrap_err();
+        assert_eq!(too_many.code, "rate_limit");
+
+        let server_error = fixture_response(&json!({
+            "status": 500,
+            "headers": {},
+            "body": {"message": "Internal Server Error"}
+        }))
+        .unwrap_err();
+        assert_eq!(server_error.code, "github");
+        apply_category_error(&db, FIXTURE_PROJECT, "pulls:page:1", &server_error).unwrap();
+        assert_eq!(fixture_cache_rows(&db), before);
+        let (etag, status, _) = fixture_sync_state(&db, "pulls:page:1");
+        assert_eq!(etag.as_deref(), Some("\"pulls-page-1-v1\""));
+        assert_eq!(status, "error");
+
+        assert_eq!(
+            fixture_response(&json!({"status": 401, "headers": {}, "body": {}})).unwrap_err().code,
+            "auth_required"
+        );
+        assert_eq!(
+            fixture_response(&json!({
+                "status": 403,
+                "headers": {"x-ratelimit-remaining": "10"},
+                "body": {}
+            }))
+            .unwrap_err()
+            .code,
+            "permission"
+        );
+        assert_eq!(
+            fixture_response(&json!({"status": 404, "headers": {}, "body": {}})).unwrap_err().code,
+            "remote_unavailable"
+        );
+
+        drop(db);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn github_category_limit_stops_items_and_not_modified_pages() {
+        assert_eq!(
+            category_next_page(1, &CategoryPageOutcome::Items { count: 1, has_more: true }),
+            CategoryNextPage::Continue
+        );
+        assert_eq!(
+            category_next_page(
+                MAX_CATEGORY_PAGES,
+                &CategoryPageOutcome::Items { count: 1, has_more: true }
+            ),
+            CategoryNextPage::LimitReached
+        );
+        assert_eq!(
+            category_next_page(MAX_CATEGORY_PAGES, &CategoryPageOutcome::NotModified),
+            CategoryNextPage::LimitReached
+        );
+        assert_eq!(
+            category_next_page(1, &CategoryPageOutcome::Items { count: 1, has_more: false }),
+            CategoryNextPage::Done
+        );
+        assert_eq!(
+            category_next_page(1, &CategoryPageOutcome::InvalidFormat("formato".into())),
+            CategoryNextPage::Done
+        );
+
+        let (db, root) = fixture_db();
+        db.with_connection(|c| {
+            upsert_sync_state(
+                c,
+                FIXTURE_PROJECT,
+                "issues:page:1",
+                Some("\"issues-page-1-v1\""),
+                "ok",
+                None,
+            )
+        })
+        .unwrap();
+        let warning = apply_category_limit(&db, FIXTURE_PROJECT, "issues", "issues:page:1").unwrap();
+        assert!(warning.contains("límite local"));
+        let (etag, status, error) = fixture_sync_state(&db, "issues:page:1");
+        assert_eq!(etag.as_deref(), Some("\"issues-page-1-v1\""));
+        assert_eq!(status, "partial");
+        assert!(error.unwrap_or_default().contains("límite local"));
+
+        drop(db);
+        let _ = std::fs::remove_dir_all(root);
     }
 }
 
