@@ -9,6 +9,7 @@ pub mod product;
 pub mod mcp;
 pub mod team_sync;
 pub mod guests;
+pub mod paging;
 mod team_merge;
 pub mod repositories;
 pub mod services;
@@ -51,6 +52,9 @@ pub fn run() -> tauri::Result<()> {
             guests::guests_remove,
             guests::guests_open,
             commands::snapshot,
+            paging::tasks_page_cmd,
+            paging::activity_page_cmd,
+            paging::metrics_cmd,
             commands::save_entity,
             commands::delete_entity,
             commands::create_project_with_template,

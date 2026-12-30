@@ -446,19 +446,21 @@ pub fn snapshot(db: &Database) -> AppResult<Value> {
     db.with_connection(|conn| {
         let mut data = Map::new();
         for table in TABLES {
-            let suffix = match *table {
-                "activity_logs" => " ORDER BY created_at DESC LIMIT 500",
-                "tasks" => " ORDER BY position, number",
-                "project_columns" => " ORDER BY position, created_at",
-                "task_checklist_items" => " ORDER BY position, created_at, id",
-                "task_activity" => " ORDER BY created_at ASC",
-                "github_commits" => " ORDER BY committed_at DESC, created_at DESC LIMIT 1000",
-                _ => "",
+            let query = if *table == "tasks" {
+                "SELECT * FROM (SELECT * FROM tasks ORDER BY updated_at DESC, id DESC LIMIT 500) ORDER BY position, number"
+                    .to_owned()
+            } else {
+                let suffix = match *table {
+                    "activity_logs" => " ORDER BY created_at DESC LIMIT 500",
+                    "project_columns" => " ORDER BY position, created_at",
+                    "task_checklist_items" => " ORDER BY position, created_at, id",
+                    "task_activity" => " ORDER BY created_at DESC, id DESC LIMIT 500",
+                    "github_commits" => " ORDER BY committed_at DESC, created_at DESC LIMIT 1000",
+                    _ => "",
+                };
+                format!("SELECT * FROM {table}{suffix}")
             };
-            data.insert(
-                table.to_string(),
-                json!(rows(conn, &format!("SELECT * FROM {table}{suffix}"), &[])?),
-            );
+            data.insert(table.to_string(), json!(rows(conn, &query, &[])?));
         }
         let settings = rows(conn, "SELECT key,value FROM app_settings", &[])?;
         let mut map = Map::new();
