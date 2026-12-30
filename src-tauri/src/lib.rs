@@ -1,18 +1,18 @@
-mod commands;
-pub mod architecture;
 pub mod analysis_providers;
+pub mod architecture;
+mod commands;
 pub mod database;
 pub mod domain;
 pub mod errors;
 pub mod github;
-pub mod product;
-pub mod mcp;
-pub mod team_sync;
 pub mod guests;
+pub mod mcp;
 pub mod paging;
-mod team_merge;
+pub mod product;
 pub mod repositories;
 pub mod services;
+mod team_merge;
+pub mod team_sync;
 pub mod wiki;
 
 use tauri::Manager;

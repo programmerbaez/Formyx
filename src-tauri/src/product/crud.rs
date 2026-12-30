@@ -1,5 +1,5 @@
-use super::*;
 use super::checklist::{save_with_checklist, write_checklist, ChecklistChange};
+use super::*;
 
 pub fn snapshot(db: &Database) -> AppResult<Value> {
     db.with_connection(|conn| {
@@ -80,44 +80,47 @@ pub(crate) fn save_with_checklist_tx(
         sql_value(k, v)?;
     }
 
-        let creating = id.is_none();
-        let id = id.unwrap_or_else(domain::new_id);
-        let mut old_task: Option<(String, String, String, String, Option<String>)> = None;
+    let creating = id.is_none();
+    let id = id.unwrap_or_else(domain::new_id);
+    let mut old_task: Option<(String, String, String, String, Option<String>)> = None;
 
-        if creating {
-            let p = scope.as_deref().unwrap_or("");
-            if let Some(col) = parent(table) {
-                active_parent(
-                    &tx,
-                    if col == "workspace_id" {
-                        "workspaces"
-                    } else {
-                        "projects"
-                    },
-                    p,
+    if creating {
+        let p = scope.as_deref().unwrap_or("");
+        if let Some(col) = parent(table) {
+            active_parent(
+                &tx,
+                if col == "workspace_id" {
+                    "workspaces"
+                } else {
+                    "projects"
+                },
+                p,
+            )?;
+        }
+        match table {
+            "workspaces" => {
+                tx.execute(
+                    "INSERT INTO workspaces(id,name) VALUES (?1,?2)",
+                    params![id, text(values, "name")?],
                 )?;
             }
-            match table {
-                "workspaces" => {
-                    tx.execute(
-                        "INSERT INTO workspaces(id,name) VALUES (?1,?2)",
-                        params![id, text(values, "name")?],
-                    )?;
-                }
-                "projects" => {
-                    tx.execute(
-                        "INSERT INTO projects(id,workspace_id,name,prefix) VALUES (?1,?2,?3,?4)",
-                        params![
-                            id,
-                            p,
-                            text(values, "name")?,
-                            domain::prefix(text(values, "prefix")?)?
-                        ],
-                    )?;
-                    tx.execute("INSERT INTO project_sequences(project_id) VALUES (?1)", [&id])?;
-                }
-                "project_columns" => {
-                    let pos: i64 = match values.get("position").and_then(Value::as_i64) {
+            "projects" => {
+                tx.execute(
+                    "INSERT INTO projects(id,workspace_id,name,prefix) VALUES (?1,?2,?3,?4)",
+                    params![
+                        id,
+                        p,
+                        text(values, "name")?,
+                        domain::prefix(text(values, "prefix")?)?
+                    ],
+                )?;
+                tx.execute(
+                    "INSERT INTO project_sequences(project_id) VALUES (?1)",
+                    [&id],
+                )?;
+            }
+            "project_columns" => {
+                let pos: i64 = match values.get("position").and_then(Value::as_i64) {
                         Some(n) => n,
                         None => tx.query_row(
                             "SELECT coalesce(max(position),-1)+1 FROM project_columns WHERE project_id=?1",
@@ -125,46 +128,48 @@ pub(crate) fn save_with_checklist_tx(
                             |r| r.get(0),
                         )?,
                     };
-                    tx.execute(
-                        "INSERT INTO project_columns(id,project_id,name,position) VALUES (?1,?2,?3,?4)",
-                        params![id, p, text(values, "name")?, pos],
-                    )?;
-                }
-                "tasks" => {
-                    let n: i64 = tx.query_row(
-                        "SELECT next_number FROM project_sequences WHERE project_id=?1",
-                        [p],
-                        |r| r.get(0),
-                    )?;
-                    let next = n.checked_add(1).ok_or_else(|| invalid("Secuencia agotada."))?;
-                    let requested_col = values
-                        .get("column_id")
-                        .and_then(Value::as_str)
-                        .map(|s| s.to_owned());
-                    let pos: i64 = if let Some(ref cid) = requested_col {
-                        tx.query_row(
+                tx.execute(
+                    "INSERT INTO project_columns(id,project_id,name,position) VALUES (?1,?2,?3,?4)",
+                    params![id, p, text(values, "name")?, pos],
+                )?;
+            }
+            "tasks" => {
+                let n: i64 = tx.query_row(
+                    "SELECT next_number FROM project_sequences WHERE project_id=?1",
+                    [p],
+                    |r| r.get(0),
+                )?;
+                let next = n
+                    .checked_add(1)
+                    .ok_or_else(|| invalid("Secuencia agotada."))?;
+                let requested_col = values
+                    .get("column_id")
+                    .and_then(Value::as_str)
+                    .map(|s| s.to_owned());
+                let pos: i64 = if let Some(ref cid) = requested_col {
+                    tx.query_row(
                             "SELECT coalesce(max(position),-1)+1 FROM tasks WHERE project_id=?1 AND column_id=?2",
                             params![p, cid],
                             |r| r.get(0),
                         )?
-                    } else {
-                        tx.query_row(
-                            "SELECT coalesce(max(position),-1)+1 FROM tasks WHERE project_id=?1",
-                            [p],
-                            |r| r.get(0),
-                        )?
-                    };
-                    tx.execute(
+                } else {
+                    tx.query_row(
+                        "SELECT coalesce(max(position),-1)+1 FROM tasks WHERE project_id=?1",
+                        [p],
+                        |r| r.get(0),
+                    )?
+                };
+                tx.execute(
                         "INSERT INTO tasks(id,project_id,number,title,position) VALUES (?1,?2,?3,?4,?5)",
                         params![id, p, n, text(values, "title")?, pos],
                     )?;
-                    tx.execute(
-                        "UPDATE project_sequences SET next_number=?2 WHERE project_id=?1",
-                        params![p, next],
-                    )?;
-                }
-                "cycles" => {
-                    tx.execute(
+                tx.execute(
+                    "UPDATE project_sequences SET next_number=?2 WHERE project_id=?1",
+                    params![p, next],
+                )?;
+            }
+            "cycles" => {
+                tx.execute(
                         "INSERT INTO cycles(id,project_id,name,start_date,end_date) VALUES (?1,?2,?3,?4,?5)",
                         params![
                             id,
@@ -174,9 +179,9 @@ pub(crate) fn save_with_checklist_tx(
                             text(values, "end_date")?
                         ],
                     )?;
-                }
-                "rules" => {
-                    tx.execute(
+            }
+            "rules" => {
+                tx.execute(
                         "INSERT INTO rules(id,project_id,name,trigger_status,action_priority) VALUES (?1,?2,?3,?4,?5)",
                         params![
                             id,
@@ -186,116 +191,119 @@ pub(crate) fn save_with_checklist_tx(
                             text(values, "action_priority")?
                         ],
                     )?;
-                }
-                "documents" => {
-                    tx.execute(
-                        "INSERT INTO documents(id,project_id,title) VALUES (?1,?2,?3)",
-                        params![id, p, text(values, "title")?],
-                    )?;
-                }
-                _ => {
-                    let col = parent(table).ok_or_else(|| invalid("Contenedor inválido."))?;
-                    tx.execute(
-                        &format!("INSERT INTO {table}(id,{col},name) VALUES (?1,?2,?3)"),
-                        params![id, p, text(values, "name")?],
-                    )?;
-                }
             }
-        } else {
-            exists(&tx, table, &id)?;
-            if table == "tasks" {
-                old_task = Some(tx.query_row(
-                    "SELECT title,description,priority,status,column_id FROM tasks WHERE id=?1",
-                    [&id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-                )?);
+            "documents" => {
+                tx.execute(
+                    "INSERT INTO documents(id,project_id,title) VALUES (?1,?2,?3)",
+                    params![id, p, text(values, "title")?],
+                )?;
+            }
+            _ => {
+                let col = parent(table).ok_or_else(|| invalid("Contenedor inválido."))?;
+                tx.execute(
+                    &format!("INSERT INTO {table}(id,{col},name) VALUES (?1,?2,?3)"),
+                    params![id, p, text(values, "name")?],
+                )?;
             }
         }
-
-        let previous_repo: Option<String> = if table == "projects" && !creating {
-            tx.query_row(
-                "SELECT repository_url FROM projects WHERE id=?1",
+    } else {
+        exists(&tx, table, &id)?;
+        if table == "tasks" {
+            old_task = Some(tx.query_row(
+                "SELECT title,description,priority,status,column_id FROM tasks WHERE id=?1",
                 [&id],
-                |r| r.get(0),
-            )?
-        } else {
-            None
-        };
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )?);
+        }
+    }
 
-        patch(&tx, table, &id, values)?;
+    let previous_repo: Option<String> = if table == "projects" && !creating {
+        tx.query_row(
+            "SELECT repository_url FROM projects WHERE id=?1",
+            [&id],
+            |r| r.get(0),
+        )?
+    } else {
+        None
+    };
 
-        if table == "cycles" {
-            let (project_id, start_date, end_date, status): (String, String, String, String) = tx
-                .query_row(
-                    "SELECT project_id,start_date,end_date,status FROM cycles WHERE id=?1",
-                    [&id],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-                )?;
-            if status == "active" {
-                let overlap: bool = tx.query_row(
+    patch(&tx, table, &id, values)?;
+
+    if table == "cycles" {
+        let (project_id, start_date, end_date, status): (String, String, String, String) = tx
+            .query_row(
+                "SELECT project_id,start_date,end_date,status FROM cycles WHERE id=?1",
+                [&id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?;
+        if status == "active" {
+            let overlap: bool = tx.query_row(
                     "SELECT EXISTS(SELECT 1 FROM cycles WHERE project_id=?1 AND id<>?2 AND status='active' AND start_date<=?3 AND end_date>=?4)",
                     params![project_id, &id, &end_date, &start_date],
                     |r| r.get(0),
                 )?;
-                if overlap {
-                    return Err(invalid(
-                        "No puede haber dos ciclos activos solapados en el mismo proyecto.",
-                    ));
-                }
+            if overlap {
+                return Err(invalid(
+                    "No puede haber dos ciclos activos solapados en el mismo proyecto.",
+                ));
             }
         }
+    }
 
-        if table == "projects" {
-            if values.contains_key("status") {
-                tx.execute(
+    if table == "projects" {
+        if values.contains_key("status") {
+            tx.execute(
                     "UPDATE projects SET archived_at=CASE WHEN status='archived' THEN coalesce(archived_at,date('now')) ELSE NULL END WHERE id=?1",
                     [&id],
                 )?;
-            }
-            if values.contains_key("repository_url") {
-                let current: Option<String> = tx.query_row(
-                    "SELECT repository_url FROM projects WHERE id=?1",
-                    [&id],
-                    |r| r.get(0),
-                )?;
-                if previous_repo != current {
-                    tx.execute("DELETE FROM github_cache WHERE project_id=?1", [&id])?;
-                    if current.is_none() {
-                        tx.execute("DELETE FROM github_repositories WHERE project_id=?1", [&id])?;
-                        tx.execute("UPDATE projects SET selected_branch=NULL WHERE id=?1", [&id])?;
-                    }
+        }
+        if values.contains_key("repository_url") {
+            let current: Option<String> = tx.query_row(
+                "SELECT repository_url FROM projects WHERE id=?1",
+                [&id],
+                |r| r.get(0),
+            )?;
+            if previous_repo != current {
+                tx.execute("DELETE FROM github_cache WHERE project_id=?1", [&id])?;
+                if current.is_none() {
+                    tx.execute("DELETE FROM github_repositories WHERE project_id=?1", [&id])?;
+                    tx.execute(
+                        "UPDATE projects SET selected_branch=NULL WHERE id=?1",
+                        [&id],
+                    )?;
                 }
             }
         }
+    }
 
-        if table == "tasks" {
-            let (project, status, priority, title, description, col_id): (
-                String,
-                String,
-                String,
-                String,
-                String,
-                Option<String>,
-            ) = tx.query_row(
-                "SELECT project_id,status,priority,title,description,column_id FROM tasks WHERE id=?1",
-                [&id],
-                |r| {
-                    Ok((
-                        r.get(0)?,
-                        r.get(1)?,
-                        r.get(2)?,
-                        r.get(3)?,
-                        r.get(4)?,
-                        r.get(5)?,
-                    ))
-                },
-            )?;
+    if table == "tasks" {
+        let (project, status, priority, title, description, col_id): (
+            String,
+            String,
+            String,
+            String,
+            String,
+            Option<String>,
+        ) = tx.query_row(
+            "SELECT project_id,status,priority,title,description,column_id FROM tasks WHERE id=?1",
+            [&id],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
+        )?;
 
-            // Resolve column_id and sync status cleanly.
-            let mut effective_col = col_id.clone();
-            if creating && effective_col.is_none() {
-                let target_cat = category_for_status(&status);
-                effective_col = tx
+        // Resolve column_id and sync status cleanly.
+        let mut effective_col = col_id.clone();
+        if creating && effective_col.is_none() {
+            let target_cat = category_for_status(&status);
+            effective_col = tx
                     .query_row(
                         "SELECT id FROM project_columns WHERE project_id=?1 AND archived_at IS NULL AND category=?2 ORDER BY position LIMIT 1",
                         params![project, target_cat],
@@ -312,107 +320,113 @@ pub(crate) fn save_with_checklist_tx(
                         .ok()
                         .flatten()
                     });
-                if let Some(ref cid) = effective_col {
+            if let Some(ref cid) = effective_col {
+                tx.execute(
+                    "UPDATE tasks SET column_id=?2 WHERE id=?1",
+                    params![id, cid],
+                )?;
+            }
+        }
+
+        let old_status = old_task.as_ref().map(|t| t.3.as_str());
+        let old_col_id = old_task.as_ref().and_then(|t| t.4.as_deref());
+
+        // If column_id was provided or changed, align status with the column's semantic category.
+        if let Some(ref cid) = effective_col {
+            if creating || old_col_id != Some(cid.as_str()) {
+                let (col_name, cat): (String, String) = tx.query_row(
+                    "SELECT name,category FROM project_columns WHERE id=?1 AND project_id=?2",
+                    params![cid, project],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?;
+                let derived = status_for_category(&cat);
+                if derived != status {
                     tx.execute(
-                        "UPDATE tasks SET column_id=?2 WHERE id=?1",
-                        params![id, cid],
+                        "UPDATE tasks SET status=?2 WHERE id=?1",
+                        params![id, derived],
                     )?;
                 }
-            }
-
-            let old_status = old_task.as_ref().map(|t| t.3.as_str());
-            let old_col_id = old_task.as_ref().and_then(|t| t.4.as_deref());
-
-            // If column_id was provided or changed, align status with the column's semantic category.
-            if let Some(ref cid) = effective_col {
-                if creating || old_col_id != Some(cid.as_str()) {
-                    let (col_name, cat): (String, String) = tx.query_row(
-                        "SELECT name,category FROM project_columns WHERE id=?1 AND project_id=?2",
-                        params![cid, project],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )?;
-                    let derived = status_for_category(&cat);
-                    if derived != status {
-                        tx.execute(
-                            "UPDATE tasks SET status=?2 WHERE id=?1",
-                            params![id, derived],
-                        )?;
-                    }
-                    if !creating && old_col_id != Some(cid.as_str()) {
-                        let new_pos: i64 = tx.query_row(
+                if !creating && old_col_id != Some(cid.as_str()) {
+                    let new_pos: i64 = tx.query_row(
                             "SELECT coalesce(max(position),-1)+1 FROM tasks WHERE project_id=?1 AND column_id=?2 AND id!=?3",
                             params![project, cid, id],
                             |r| r.get(0),
                         )?;
-                        tx.execute(
-                            "UPDATE tasks SET position=?2 WHERE id=?1",
-                            params![id, new_pos],
-                        )?;
-                        log_task_activity(
-                            &tx,
-                            &id,
-                            &project,
-                            "moved",
-                            &format!("Movida a {col_name}"),
-                            json!({"to_column": col_name, "category": cat}),
-                        )?;
-                    }
-                    if creating {
-                        log_task_activity(
-                            &tx,
-                            &id,
-                            &project,
-                            "created",
-                            &format!("Tarjeta creada en {col_name}"),
-                            json!({"column": col_name}),
-                        )?;
-                    }
+                    tx.execute(
+                        "UPDATE tasks SET position=?2 WHERE id=?1",
+                        params![id, new_pos],
+                    )?;
+                    log_task_activity(
+                        &tx,
+                        &id,
+                        &project,
+                        "moved",
+                        &format!("Movida a {col_name}"),
+                        json!({"to_column": col_name, "category": cat}),
+                    )?;
                 }
-            } else if creating {
-                log_task_activity(&tx, &id, &project, "created", "Tarjeta creada", json!({}))?;
-            }
-
-            if !creating {
-                if let Some((old_title, old_desc, old_prio, _, _)) = &old_task {
-                    if old_prio != &priority {
-                        log_task_activity(
-                            &tx,
-                            &id,
-                            &project,
-                            "priority_changed",
-                            &format!("Prioridad cambiada de {old_prio} a {priority}"),
-                            json!({"from": old_prio, "to": priority}),
-                        )?;
-                    }
-                    if old_title != &title || old_desc != &description {
-                        log_task_activity(
-                            &tx,
-                            &id,
-                            &project,
-                            "updated",
-                            "Detalles de tarjeta actualizados",
-                            json!({}),
-                        )?;
-                    }
+                if creating {
+                    log_task_activity(
+                        &tx,
+                        &id,
+                        &project,
+                        "created",
+                        &format!("Tarjeta creada en {col_name}"),
+                        json!({"column": col_name}),
+                    )?;
                 }
             }
-
-            if let Some(labels) = labels {
-                write_labels(&tx, &id, labels)?;
-            }
-            if let Some(change) = checklist {
-                if scope.as_deref() != Some(project.as_str()) {
-                    return Err(invalid("La tarea no pertenece al proyecto seleccionado."));
-                }
-                active_parent(&tx, "projects", &project)?;
-                write_checklist(&tx, &id, &project, change)?;
-            }
-            apply_rules(&tx, &id, old_status)?;
+        } else if creating {
+            log_task_activity(&tx, &id, &project, "created", "Tarjeta creada", json!({}))?;
         }
 
-        let w = workspace_for(&tx, table, &id)?;
-        log(&tx, &w, table, &id, if creating { "created" } else { "updated" })?;
-        Ok(id)
+        if !creating {
+            if let Some((old_title, old_desc, old_prio, _, _)) = &old_task {
+                if old_prio != &priority {
+                    log_task_activity(
+                        &tx,
+                        &id,
+                        &project,
+                        "priority_changed",
+                        &format!("Prioridad cambiada de {old_prio} a {priority}"),
+                        json!({"from": old_prio, "to": priority}),
+                    )?;
+                }
+                if old_title != &title || old_desc != &description {
+                    log_task_activity(
+                        &tx,
+                        &id,
+                        &project,
+                        "updated",
+                        "Detalles de tarjeta actualizados",
+                        json!({}),
+                    )?;
+                }
+            }
+        }
+
+        if let Some(labels) = labels {
+            write_labels(&tx, &id, labels)?;
+        }
+        if let Some(change) = checklist {
+            if scope.as_deref() != Some(project.as_str()) {
+                return Err(invalid("La tarea no pertenece al proyecto seleccionado."));
+            }
+            active_parent(&tx, "projects", &project)?;
+            write_checklist(&tx, &id, &project, change)?;
+        }
+        apply_rules(&tx, &id, old_status)?;
+    }
+
+    let w = workspace_for(&tx, table, &id)?;
+    log(
+        &tx,
+        &w,
+        table,
+        &id,
+        if creating { "created" } else { "updated" },
+    )?;
+    Ok(id)
 }
 
 pub fn create_project_with_template(
@@ -440,7 +454,11 @@ pub fn create_project_with_template(
     {
         return Err(invalid("Color inválido."));
     }
-    let parsed_repo = match repository_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let parsed_repo = match repository_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(raw) => {
             let (owner, rname) = crate::github::parse_repo(raw)?;
             Some((raw.to_owned(), owner, rname))
@@ -841,11 +859,7 @@ pub fn delete_column_with_transfer(
     })
 }
 
-pub fn close_cycle(
-    db: &Database,
-    id: &str,
-    target_cycle_id: Option<String>,
-) -> AppResult<usize> {
+pub fn close_cycle(db: &Database, id: &str, target_cycle_id: Option<String>) -> AppResult<usize> {
     domain::id(id)?;
     if let Some(ref target) = target_cycle_id {
         domain::id(target)?;
@@ -1077,12 +1091,7 @@ pub fn move_task_to_column(
     })
 }
 
-pub fn move_task(
-    db: &Database,
-    id: &str,
-    status: &str,
-    before: Option<String>,
-) -> AppResult<()> {
+pub fn move_task(db: &Database, id: &str, status: &str, before: Option<String>) -> AppResult<()> {
     if ![
         "backlog",
         "pending",
@@ -1159,53 +1168,59 @@ pub fn link_task_commit(db: &Database, task_id: &str, commit_id: &str) -> AppRes
     })
 }
 
-pub(crate) fn link_task_commit_tx(tx: &rusqlite::Transaction<'_>, task_id: &str, commit_id: &str) -> AppResult<String> {
+pub(crate) fn link_task_commit_tx(
+    tx: &rusqlite::Transaction<'_>,
+    task_id: &str,
+    commit_id: &str,
+) -> AppResult<String> {
     domain::id(task_id)?;
     domain::id(commit_id)?;
-        let project_id: String = tx
-            .query_row("SELECT project_id FROM tasks WHERE id=?1", [task_id], |r| r.get(0))
-            .map_err(|_| missing())?;
-        active_parent(&tx, "projects", &project_id)?;
-        let (short_sha, message): (String, String) = tx
-            .query_row(
-                "SELECT short_sha,message FROM github_commits WHERE id=?1 AND project_id=?2",
-                params![commit_id, project_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .map_err(|_| invalid("El commit no pertenece a este proyecto."))?;
+    let project_id: String = tx
+        .query_row("SELECT project_id FROM tasks WHERE id=?1", [task_id], |r| {
+            r.get(0)
+        })
+        .map_err(|_| missing())?;
+    active_parent(&tx, "projects", &project_id)?;
+    let (short_sha, message): (String, String) = tx
+        .query_row(
+            "SELECT short_sha,message FROM github_commits WHERE id=?1 AND project_id=?2",
+            params![commit_id, project_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(|_| invalid("El commit no pertenece a este proyecto."))?;
 
-        if let Some(existing) = tx
-            .query_row(
-                "SELECT id FROM task_commit_links WHERE task_id=?1 AND commit_id=?2",
-                params![task_id, commit_id],
-                |r| r.get::<_, String>(0),
-            )
-            .optional()?
-        {
-            return Ok(existing);
-        }
-
-        let id = domain::new_id();
-        tx.execute(
-            "INSERT INTO task_commit_links(id,project_id,task_id,commit_id) VALUES (?1,?2,?3,?4)",
-            params![id, project_id, task_id, commit_id],
-        )?;
-        tx.execute(
-            "DELETE FROM github_suggestion_dismissals WHERE task_id=?1 AND commit_id=?2",
+    if let Some(existing) = tx
+        .query_row(
+            "SELECT id FROM task_commit_links WHERE task_id=?1 AND commit_id=?2",
             params![task_id, commit_id],
-        )?;
-        let first_line = message.lines().next().unwrap_or(&message);
-        log_task_activity(
-            &tx,
-            task_id,
-            &project_id,
-            "commit_linked",
-            &format!("Commit vinculado ({short_sha}): {first_line}"),
-            json!({"commit_id": commit_id, "short_sha": short_sha}),
-        )?;
-        let w = workspace_for(&tx, "tasks", task_id)?;
-        log(&tx, &w, "tasks", task_id, "updated")?;
-        Ok(id)
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?
+    {
+        return Ok(existing);
+    }
+
+    let id = domain::new_id();
+    tx.execute(
+        "INSERT INTO task_commit_links(id,project_id,task_id,commit_id) VALUES (?1,?2,?3,?4)",
+        params![id, project_id, task_id, commit_id],
+    )?;
+    tx.execute(
+        "DELETE FROM github_suggestion_dismissals WHERE task_id=?1 AND commit_id=?2",
+        params![task_id, commit_id],
+    )?;
+    let first_line = message.lines().next().unwrap_or(&message);
+    log_task_activity(
+        &tx,
+        task_id,
+        &project_id,
+        "commit_linked",
+        &format!("Commit vinculado ({short_sha}): {first_line}"),
+        json!({"commit_id": commit_id, "short_sha": short_sha}),
+    )?;
+    let w = workspace_for(&tx, "tasks", task_id)?;
+    log(&tx, &w, "tasks", task_id, "updated")?;
+    Ok(id)
 }
 
 pub fn unlink_task_commit(db: &Database, task_id: &str, commit_id: &str) -> AppResult<()> {
@@ -1214,7 +1229,9 @@ pub fn unlink_task_commit(db: &Database, task_id: &str, commit_id: &str) -> AppR
     db.with_connection(|conn| {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let project_id: String = tx
-            .query_row("SELECT project_id FROM tasks WHERE id=?1", [task_id], |r| r.get(0))
+            .query_row("SELECT project_id FROM tasks WHERE id=?1", [task_id], |r| {
+                r.get(0)
+            })
             .map_err(|_| missing())?;
         let short_sha: Option<String> = tx
             .query_row(
@@ -1272,7 +1289,9 @@ fn write_labels(conn: &Connection, id: &str, labels: Vec<String>) -> AppResult<(
     if labels.len() > 100 {
         return Err(invalid("Demasiadas etiquetas."));
     }
-    let p: String = conn.query_row("SELECT project_id FROM tasks WHERE id=?1", [id], |r| r.get(0))?;
+    let p: String = conn.query_row("SELECT project_id FROM tasks WHERE id=?1", [id], |r| {
+        r.get(0)
+    })?;
     conn.execute("DELETE FROM task_labels WHERE task_id=?1", [id])?;
     for label in labels {
         conn.execute(

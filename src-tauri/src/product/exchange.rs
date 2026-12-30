@@ -96,10 +96,7 @@ fn insert_copy(
         } else {
             "projects"
         };
-        values.push((
-            col.into(),
-            Sql::Text(mapped(ids, target, text(row, col)?)?),
-        ));
+        values.push((col.into(), Sql::Text(mapped(ids, target, text(row, col)?)?)));
     }
     if table == "task_checklist_items" {
         values.push((
@@ -196,7 +193,9 @@ pub fn import_workspace(db: &Database, content: &str) -> AppResult<String> {
     }
     let package: Value = serde_json::from_str(content)
         .map_err(|_| invalid("El archivo no contiene JSON válido."))?;
-    if package["format"] != "devflow-workspace" || !matches!(package["version"].as_i64(), Some(1 | 2)) {
+    if package["format"] != "devflow-workspace"
+        || !matches!(package["version"].as_i64(), Some(1 | 2))
+    {
         return Err(invalid("Formato o versión de paquete desconocido."));
     }
     let data = package["data"]
@@ -282,4 +281,3 @@ pub fn import_workspace(db: &Database, content: &str) -> AppResult<String> {
         Ok(workspace)
     })
 }
-

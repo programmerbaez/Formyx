@@ -17,14 +17,19 @@
 │   │   ├── repositories/    # Operaciones del núcleo inicial
 │   │   ├── services/        # Servicios del núcleo inicial y diagnóstico
 │   │   ├── commands/        # Comandos IPC permitidos
-│   │   ├── product.rs       # CRUD transaccional, reglas, importación y respaldos
+│   │   ├── product/         # Operaciones de producto en submódulos
+│   │   │   ├── mod.rs       # API pública y utilidades compartidas
+│   │   │   ├── crud.rs      # CRUD transaccional, reglas, ciclos, tareas e importación
+│   │   │   ├── checklist.rs # Ítems de trabajo y criterios de aceptación
+│   │   │   ├── backup.rs    # Respaldos, restauración y carpeta de datos
+│   │   │   └── exchange.rs  # Exportación e importación de espacios
 │   │   ├── github.rs        # REST / GraphQL, sesión en memoria y caché
 │   │   ├── team_sync.rs     # Colaboración privada por repositorio de sincronización
 │   │   ├── guests.rs        # Invitados del repositorio GitHub original, permisos e historial
 │   │   ├── wiki.rs          # Generaciones Wiki estáticas
 │   │   ├── architecture.rs  # Grafo estructural static-tree-v2 desde Wiki cacheada
 │   │   └── errors.rs        # Errores estructurados
-│   ├── tests/               # Pruebas de integración Rust
+│   ├── tests/               # Pruebas de integración Rust (producto, ciclos y almacenamiento)
 │   ├── capabilities/        # Permisos limitados de ventana
 │   └── tauri.conf.json
 ├── scripts/                 # Diagnóstico, compilación macOS y Windows
@@ -34,7 +39,7 @@
 
 La UI invoca comandos Tauri por `features/product/model.ts`. `Context` comparte instantáneas acotadas, métricas agregadas y selección; `App.tsx` coordina navegación y mutaciones, y Tareas y Actividad consultan comandos paginados (`paging.rs`). El workspace contextual usa rutas de proyecto, valida el proyecto contra el espacio de trabajo activo y recuerda la última ruta. `architecture.rs` consume únicamente la generación Wiki activa y cachea por proyecto/revisión/id de generación Wiki/engine (`static-tree-v2`); `architecture_get` consulta la caché y `architecture_generate` fuerza regeneración. El grafo estructural deduplica nodos y aristas mediante identificadores/claves deterministas y guarda evidencia/confianza en relaciones de estructura. No consulta proveedores externos ni infiere relaciones semánticas de imports, llamadas u otros flujos.
 
-SQLite es fuente de verdad. La migración 003 respalda la base de datos antes de aplicar el cambio y conserva tareas al asignarlas a columnas por proyecto. `product.rs` contiene las operaciones de la candidata; su separación posterior en submódulos CRUD, respaldos e intercambio es una mejora de mantenimiento recomendada. Las operaciones críticas son transaccionales. GitHub utiliza un cliente HTTP con destino fijo y sin redirecciones. La app no contiene servidor remoto.
+SQLite es fuente de verdad. La migración 003 respalda la base de datos antes de aplicar el cambio y conserva tareas al asignarlas a columnas por proyecto. `product/` contiene las operaciones de la candidata divididas en `crud.rs`, `checklist.rs`, `backup.rs` y `exchange.rs`; `mod.rs` mantiene la API pública que consumen los comandos y las pruebas. Las operaciones críticas son transaccionales. GitHub utiliza un cliente HTTP con destino fijo y sin redirecciones. La app no contiene servidor remoto.
 
 La identidad visible es Formyx; los nombres internos de almacenamiento y el identificador Tauri heredados de DevFlow permanecen por compatibilidad. Los recursos de marca están en `public/` y `src-tauri/icons/`.
 

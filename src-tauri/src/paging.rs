@@ -305,7 +305,9 @@ pub(crate) fn activity_page(
         return Err(invalid("Límite de actividad fuera de rango."));
     }
     let offset = offset.unwrap_or(0);
-    let source = nonempty(source).unwrap_or_else(|| "all".to_owned()).to_ascii_lowercase();
+    let source = nonempty(source)
+        .unwrap_or_else(|| "all".to_owned())
+        .to_ascii_lowercase();
     if !matches!(source.as_str(), "all" | "local" | "github") {
         return Err(invalid("Origen de actividad inválido."));
     }
@@ -473,7 +475,10 @@ fn percent(done: i64, valid: i64) -> Value {
     } else if done >= valid {
         json!(100)
     } else {
-        json!(std::cmp::min(99, ((done as f64) * 100.0 / (valid as f64)).round() as i64))
+        json!(std::cmp::min(
+            99,
+            ((done as f64) * 100.0 / (valid as f64)).round() as i64
+        ))
     }
 }
 
@@ -502,7 +507,10 @@ fn stats_object(row: &Value, include_project: bool) -> Value {
     map.insert("done".into(), json!(done));
     map.insert("cancelled".into(), json!(cancelled));
     map.insert("open".into(), json!(row["open"].as_i64().unwrap_or(0)));
-    map.insert("overdue".into(), json!(row["overdue"].as_i64().unwrap_or(0)));
+    map.insert(
+        "overdue".into(),
+        json!(row["overdue"].as_i64().unwrap_or(0)),
+    );
     map.insert("percent".into(), percent(done, non_cancelled));
     Value::Object(map)
 }
@@ -905,7 +913,9 @@ mod tests {
         assert_eq!(page["has_more"], false);
         assert_eq!(events.len(), 3);
         assert_eq!(events[0]["source"], "github");
-        assert!(events.iter().any(|event| event["action"] == "updated" && event["count"] == 2));
+        assert!(events
+            .iter()
+            .any(|event| event["action"] == "updated" && event["count"] == 2));
         let first = activity_page(
             &db,
             "33333333-3333-4333-8333-333333333333".into(),
@@ -1059,11 +1069,18 @@ mod tests {
                 ("tasks", " ORDER BY position, number"),
                 ("task_activity", " ORDER BY created_at ASC"),
                 ("activity_logs", " ORDER BY created_at DESC LIMIT 500"),
-                ("github_commits", " ORDER BY committed_at DESC, created_at DESC LIMIT 1000"),
+                (
+                    "github_commits",
+                    " ORDER BY committed_at DESC, created_at DESC LIMIT 1000",
+                ),
             ] {
                 data.insert(
                     table.to_owned(),
-                    Value::Array(read_rows(c, &format!("SELECT * FROM {table}{suffix}"), &[])?),
+                    Value::Array(read_rows(
+                        c,
+                        &format!("SELECT * FROM {table}{suffix}"),
+                        &[],
+                    )?),
                 );
             }
             Ok(Value::Object(data))
@@ -1129,7 +1146,29 @@ mod tests {
         drop(serialized);
         drop(value);
         let started = Instant::now();
-        let page = tasks_page(&db, Some(project.clone()), None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, None, Some(50), Some(0)).unwrap();
+        let page = tasks_page(
+            &db,
+            Some(project.clone()),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(50),
+            Some(0),
+        )
+        .unwrap();
         eprintln!(
             "tasks_page items={} total={} elapsed_ms={:.2}",
             page["items"].as_array().unwrap().len(),

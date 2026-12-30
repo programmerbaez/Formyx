@@ -448,7 +448,12 @@ pub async fn analysis_gitdiagram_query(
             "Identificador de repositorio inválido.",
         ));
     }
-    if repo.2.is_none() { return Err(AppError::new("repository", "Sincroniza primero la identidad de GitHub.")); }
+    if repo.2.is_none() {
+        return Err(AppError::new(
+            "repository",
+            "Sincroniza primero la identidad de GitHub.",
+        ));
+    }
     let expected_id = repo.2;
     let project_for_call = project.clone();
     let repo_for_call = repo.0.clone();

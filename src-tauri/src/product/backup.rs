@@ -1,5 +1,5 @@
-use super::*;
 use super::exchange::exports_dir;
+use super::*;
 
 pub fn backup_dir(db: &Database) -> AppResult<PathBuf> {
     let dir = db
@@ -55,11 +55,17 @@ pub fn restore(db: &Database, name: &str) -> AppResult<String> {
     let source = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     source.pragma_update(None, "trusted_schema", "OFF")?;
     let ok: String = source.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
-    let version: i64 = source.query_row("SELECT max(version) FROM schema_migrations", [], |r| r.get(0))?;
+    let version: i64 = source.query_row("SELECT max(version) FROM schema_migrations", [], |r| {
+        r.get(0)
+    })?;
     if ok != "ok" || version != crate::database::SCHEMA_VERSION {
         return Err(invalid("Copia dañada o incompatible."));
     }
-    let fk: bool = source.query_row("SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)", [], |r| r.get(0))?;
+    let fk: bool = source.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)",
+        [],
+        |r| r.get(0),
+    )?;
     if fk {
         return Err(invalid("La copia contiene referencias inválidas."));
     }
@@ -103,4 +109,3 @@ pub fn open_data_folder(db: &Database, kind: &str) -> AppResult<()> {
         .map_err(|_| AppError::new("filesystem", "No se pudo abrir la carpeta."))?;
     Ok(())
 }
-

@@ -67,7 +67,10 @@ impl SyncGuard<'_> {
 impl Drop for SyncGuard<'_> {
     fn drop(&mut self) {
         if let Ok(mut syncs) = self.session.syncs.lock() {
-            if syncs.get(&self.project).is_some_and(|v| Arc::ptr_eq(v, &self.cancel)) {
+            if syncs
+                .get(&self.project)
+                .is_some_and(|v| Arc::ptr_eq(v, &self.cancel))
+            {
                 syncs.remove(&self.project);
             }
         }
@@ -96,23 +99,37 @@ impl Session {
     }
 
     fn begin_sync(&self, project: &str) -> AppResult<SyncGuard<'_>> {
-        let mut syncs = self.syncs.lock().map_err(|_| err("Sesión no disponible."))?;
+        let mut syncs = self
+            .syncs
+            .lock()
+            .map_err(|_| err("Sesión no disponible."))?;
         if self.sync_all_running.load(Ordering::SeqCst) || !syncs.is_empty() {
             return Err(err("Ya hay una sincronización en curso."));
         }
         let cancel = Arc::new(AtomicBool::new(false));
         syncs.insert(project.to_owned(), cancel.clone());
-        Ok(SyncGuard { session: self, project: project.to_owned(), cancel })
+        Ok(SyncGuard {
+            session: self,
+            project: project.to_owned(),
+            cancel,
+        })
     }
 
     fn begin_sync_in_batch(&self, project: &str) -> AppResult<SyncGuard<'_>> {
-        let mut syncs = self.syncs.lock().map_err(|_| err("Sesión no disponible."))?;
+        let mut syncs = self
+            .syncs
+            .lock()
+            .map_err(|_| err("Sesión no disponible."))?;
         if !self.sync_all_running.load(Ordering::SeqCst) || !syncs.is_empty() {
             return Err(err("Ya hay otra sincronización en curso."));
         }
         let cancel = Arc::new(AtomicBool::new(false));
         syncs.insert(project.to_owned(), cancel.clone());
-        Ok(SyncGuard { session: self, project: project.to_owned(), cancel })
+        Ok(SyncGuard {
+            session: self,
+            project: project.to_owned(),
+            cancel,
+        })
     }
 
     fn credentials(&self) -> AppResult<Option<Credentials>> {
@@ -150,10 +167,15 @@ impl Session {
     }
 
     pub(crate) fn token(&self) -> AppResult<Option<String>> {
-        let _refresh_guard = self.refresh_lock.lock().map_err(|_| err("Sesión no disponible."))?;
+        let _refresh_guard = self
+            .refresh_lock
+            .lock()
+            .map_err(|_| err("Sesión no disponible."))?;
         if let Some(mut c) = self.credentials()? {
             let expired = is_expiring(c.expires_at, 60);
-            if expired { refresh_credentials(&mut c)?; }
+            if expired {
+                refresh_credentials(&mut c)?;
+            }
             if expired || self.persistence_pending.load(Ordering::SeqCst) {
                 let remember = *self
                     .remember
@@ -163,9 +185,13 @@ impl Session {
             }
             return Ok(Some(c.access_token));
         }
-        let Some(saved) = Self::read_saved()? else { return Ok(None); };
+        let Some(saved) = Self::read_saved()? else {
+            return Ok(None);
+        };
         let mut creds = Credentials::from(saved);
-        if is_expiring(creds.expires_at, 60) { refresh_credentials(&mut creds)?; }
+        if is_expiring(creds.expires_at, 60) {
+            refresh_credentials(&mut creds)?;
+        }
         self.save(creds.clone(), true)?;
         Ok(Some(creds.access_token))
     }
@@ -174,20 +200,32 @@ impl Session {
         let entry = keyring::Entry::new("com.andresbaez.devflow", OAUTH_KEY)
             .map_err(|_| AppError::new("secure_store", "No se pudo acceder al almacén seguro."))?;
         match entry.get_password() {
-            Ok(value) => serde_json::from_str(&value).map(Some)
+            Ok(value) => serde_json::from_str(&value)
+                .map(Some)
                 .map_err(|_| AppError::new("secure_store", "La sesión guardada no es válida.")),
             Err(keyring::Error::NoEntry) => Ok(None),
-            Err(_) => Err(AppError::new("secure_store", "No se pudo leer el almacén seguro.")),
+            Err(_) => Err(AppError::new(
+                "secure_store",
+                "No se pudo leer el almacén seguro.",
+            )),
         }
     }
 
     fn restore(&self) -> AppResult<Value> {
-        let _guard = self.refresh_lock.lock().map_err(|_| err("Sesión no disponible."))?;
+        let _guard = self
+            .refresh_lock
+            .lock()
+            .map_err(|_| err("Sesión no disponible."))?;
         let (mut creds, remember) = if let Some(creds) = self.credentials()? {
-            let remember = *self.remember.lock().map_err(|_| err("Sesión no disponible."))?;
+            let remember = *self
+                .remember
+                .lock()
+                .map_err(|_| err("Sesión no disponible."))?;
             (creds, remember)
         } else {
-            let Some(saved) = Self::read_saved()? else { return Ok(Value::Null); };
+            let Some(saved) = Self::read_saved()? else {
+                return Ok(Value::Null);
+            };
             (Credentials::from(saved), true)
         };
         let mut refreshed = false;
@@ -202,7 +240,9 @@ impl Session {
         }
         let client = client()?;
         let user = match get(&client, "/user", Some(&creds.access_token)) {
-            Err(error) if error.code == "auth_required" && !refreshed && creds.refresh_token.is_some() => {
+            Err(error)
+                if error.code == "auth_required" && !refreshed && creds.refresh_token.is_some() =>
+            {
                 refresh_credentials(&mut creds)?;
                 self.save(creds.clone(), remember)?;
                 get(&client, "/user", Some(&creds.access_token))?
@@ -220,30 +260,44 @@ impl Session {
             .map_err(|_| AppError::new("secure_store", "No se pudo acceder al almacén seguro."))?;
         match entry.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(_) => Err(AppError::new("secure_store", "No se pudo borrar la sesión guardada.")),
+            Err(_) => Err(AppError::new(
+                "secure_store",
+                "No se pudo borrar la sesión guardada.",
+            )),
         }
     }
 
     fn save(&self, c: Credentials, remember: bool) -> AppResult<()> {
         // A rotation may have invalidated the old refresh token. Retain the new
         // credentials in memory even if the secure store fails; retry persistence.
-        *self.credentials.lock().map_err(|_| err("Sesión no disponible."))? = Some(c.clone());
-        *self.remember.lock().map_err(|_| err("Sesión no disponible."))? = remember;
+        *self
+            .credentials
+            .lock()
+            .map_err(|_| err("Sesión no disponible."))? = Some(c.clone());
+        *self
+            .remember
+            .lock()
+            .map_err(|_| err("Sesión no disponible."))? = remember;
         self.persistence_pending.store(true, Ordering::SeqCst);
         if remember {
-            let entry = keyring::Entry::new("com.andresbaez.devflow", OAUTH_KEY)
-                .map_err(|_| AppError::new("secure_store", "No se pudo acceder al almacén seguro."))?;
-            let serialized = serde_json::to_string(&StoredCredentials::from(&c))
-                .map_err(|_| AppError::new("secure_store", "No se pudo preparar la sesión segura."))?;
-            entry.set_password(&serialized)
-                .map_err(|_| AppError::new("secure_store", "No se pudo guardar la sesión en el almacén seguro."))?;
+            let entry = keyring::Entry::new("com.andresbaez.devflow", OAUTH_KEY).map_err(|_| {
+                AppError::new("secure_store", "No se pudo acceder al almacén seguro.")
+            })?;
+            let serialized = serde_json::to_string(&StoredCredentials::from(&c)).map_err(|_| {
+                AppError::new("secure_store", "No se pudo preparar la sesión segura.")
+            })?;
+            entry.set_password(&serialized).map_err(|_| {
+                AppError::new(
+                    "secure_store",
+                    "No se pudo guardar la sesión en el almacén seguro.",
+                )
+            })?;
         } else {
             Self::delete_saved()?;
         }
         self.persistence_pending.store(false, Ordering::SeqCst);
         Ok(())
     }
-
 }
 
 struct SyncAllGuard<'a> {
@@ -267,10 +321,16 @@ fn check_cancel(cancel: &AtomicBool) -> AppResult<()> {
 
 fn refresh_credentials(c: &mut Credentials) -> AppResult<()> {
     let Some(refresh) = c.refresh_token.as_deref() else {
-        return Err(AppError::new("auth_required", "La sesión expiró; vuelve a autorizar GitHub."));
+        return Err(AppError::new(
+            "auth_required",
+            "La sesión expiró; vuelve a autorizar GitHub.",
+        ));
     };
     if is_expiring(c.refresh_expires_at, 0) {
-        return Err(AppError::new("auth_required", "La sesión expiró; vuelve a autorizar GitHub."));
+        return Err(AppError::new(
+            "auth_required",
+            "La sesión expiró; vuelve a autorizar GitHub.",
+        ));
     }
     let response = oauth_client()?
         .post("https://github.com/login/oauth/access_token")
@@ -281,9 +341,17 @@ fn refresh_credentials(c: &mut Credentials) -> AppResult<()> {
             ("refresh_token", refresh),
         ])
         .send()
-        .map_err(|_| AppError::new("offline", "No se pudo contactar a GitHub para renovar la sesión."))?;
+        .map_err(|_| {
+            AppError::new(
+                "offline",
+                "No se pudo contactar a GitHub para renovar la sesión.",
+            )
+        })?;
     if !response.status().is_success() {
-        return Err(AppError::new("auth_required", "La sesión no pudo renovarse; vuelve a autorizar GitHub."));
+        return Err(AppError::new(
+            "auth_required",
+            "La sesión no pudo renovarse; vuelve a autorizar GitHub.",
+        ));
     }
     let value: OAuthResponse = response
         .json()
@@ -293,12 +361,20 @@ fn refresh_credentials(c: &mut Credentials) -> AppResult<()> {
 
 fn apply_refresh_response(c: &mut Credentials, value: OAuthResponse) -> AppResult<()> {
     if value.error.is_some() {
-        return Err(AppError::new("auth_required", "La sesión no pudo renovarse; vuelve a autorizar GitHub."));
+        return Err(AppError::new(
+            "auth_required",
+            "La sesión no pudo renovarse; vuelve a autorizar GitHub.",
+        ));
     }
     let access = value
         .access_token
         .filter(|token| !token.is_empty())
-        .ok_or_else(|| AppError::new("auth_required", "La sesión expiró; vuelve a autorizar GitHub."))?;
+        .ok_or_else(|| {
+            AppError::new(
+                "auth_required",
+                "La sesión expiró; vuelve a autorizar GitHub.",
+            )
+        })?;
     let refresh = value
         .refresh_token
         .filter(|token| !token.is_empty())
@@ -353,7 +429,10 @@ impl From<StoredCredentials> for Credentials {
 }
 
 fn unix_now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }
 
 fn is_expiring(expiry: Option<u64>, within_seconds: u64) -> bool {
@@ -496,7 +575,9 @@ fn parse_link_next(value: Option<&str>) -> Option<bool> {
 fn response_error(status: u16, rate_remaining: Option<i64>, has_retry_after: bool) -> AppError {
     match status {
         401 => AppError::new("auth_required", "Credenciales inválidas o vencidas."),
-        403 if rate_remaining == Some(0) || has_retry_after => AppError::new("rate_limit", "Límite de API alcanzado."),
+        403 if rate_remaining == Some(0) || has_retry_after => {
+            AppError::new("rate_limit", "Límite de API alcanzado.")
+        }
         403 => AppError::new("permission", "Permiso insuficiente."),
         429 => AppError::new("rate_limit", "Límite de API alcanzado."),
         404 => AppError::new("remote_unavailable", "Recurso no encontrado o sin acceso."),
@@ -504,22 +585,45 @@ fn response_error(status: u16, rate_remaining: Option<i64>, has_retry_after: boo
     }
 }
 
-fn retry_delay(status: u16, retry_after: Option<Duration>, reset: Option<SystemTime>, rate_remaining: Option<i64>, attempt: usize) -> Option<Duration> {
-    let limited = status == 429 || (status == 403 && (retry_after.is_some() || rate_remaining == Some(0)));
-    if !(status >= 500 || limited) || attempt >= MAX_RETRIES { return None; }
-    Some(retry_after.or_else(|| (rate_remaining == Some(0)).then(|| reset.map(|t| t.duration_since(SystemTime::now()).unwrap_or_default())).flatten())
-        .unwrap_or_else(|| Duration::from_secs(1_u64 << attempt.min(5))).min(MAX_RETRY_WAIT))
+fn retry_delay(
+    status: u16,
+    retry_after: Option<Duration>,
+    reset: Option<SystemTime>,
+    rate_remaining: Option<i64>,
+    attempt: usize,
+) -> Option<Duration> {
+    let limited =
+        status == 429 || (status == 403 && (retry_after.is_some() || rate_remaining == Some(0)));
+    if !(status >= 500 || limited) || attempt >= MAX_RETRIES {
+        return None;
+    }
+    Some(
+        retry_after
+            .or_else(|| {
+                (rate_remaining == Some(0))
+                    .then(|| reset.map(|t| t.duration_since(SystemTime::now()).unwrap_or_default()))
+                    .flatten()
+            })
+            .unwrap_or_else(|| Duration::from_secs(1_u64 << attempt.min(5)))
+            .min(MAX_RETRY_WAIT),
+    )
 }
 fn parse_retry_after(value: Option<&str>) -> Option<Duration> {
-    value.and_then(|s| s.parse::<u64>().ok()).map(Duration::from_secs)
+    value
+        .and_then(|s| s.parse::<u64>().ok())
+        .map(Duration::from_secs)
 }
 fn parse_rate_reset(value: Option<&str>) -> Option<SystemTime> {
-    value.and_then(|s| s.parse::<u64>().ok()).map(|s| UNIX_EPOCH + Duration::from_secs(s))
+    value
+        .and_then(|s| s.parse::<u64>().ok())
+        .map(|s| UNIX_EPOCH + Duration::from_secs(s))
 }
 fn wait_retry(delay: Duration, cancel: Option<&AtomicBool>) -> AppResult<()> {
     let end = Instant::now() + delay;
     while Instant::now() < end {
-        if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) { return Err(err("Sincronización cancelada.")); }
+        if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+            return Err(err("Sincronización cancelada."));
+        }
         std::thread::sleep((end - Instant::now()).min(Duration::from_millis(100)));
     }
     Ok(())
@@ -542,70 +646,89 @@ fn get_conditional_retry(
     cancel: Option<&AtomicBool>,
 ) -> AppResult<FetchResponse> {
     for attempt in 0..=MAX_RETRIES {
-    if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) { return Err(err("Sincronización cancelada.")); }
-    let mut req = client
-        .get(format!("https://api.github.com{path}"))
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28");
-    if let Some(t) = token {
-        req = req.bearer_auth(t);
-    }
-    if let Some(tag) = etag.filter(|s| !s.is_empty()) {
-        req = req.header("If-None-Match", tag);
-    }
-    let resp = match req.send() {
-        Ok(resp) => resp,
-        Err(_) if attempt < MAX_RETRIES => {
-            wait_retry(retry_delay(500, None, None, None, attempt).unwrap(), cancel)?;
+        if cancel.is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+            return Err(err("Sincronización cancelada."));
+        }
+        let mut req = client
+            .get(format!("https://api.github.com{path}"))
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28");
+        if let Some(t) = token {
+            req = req.bearer_auth(t);
+        }
+        if let Some(tag) = etag.filter(|s| !s.is_empty()) {
+            req = req.header("If-None-Match", tag);
+        }
+        let resp = match req.send() {
+            Ok(resp) => resp,
+            Err(_) if attempt < MAX_RETRIES => {
+                wait_retry(retry_delay(500, None, None, None, attempt).unwrap(), cancel)?;
+                continue;
+            }
+            Err(_) => {
+                return Err(AppError::new(
+                    "offline",
+                    "No fue posible contactar a GitHub.",
+                ))
+            }
+        };
+        let status = resp.status().as_u16();
+        let retry_after = parse_retry_after(
+            resp.headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok()),
+        );
+        let rate_reset = parse_rate_reset(
+            resp.headers()
+                .get("x-ratelimit-reset")
+                .and_then(|v| v.to_str().ok()),
+        );
+        let next_etag = resp
+            .headers()
+            .get("etag")
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.to_owned());
+        let rate_remaining = resp
+            .headers()
+            .get("x-ratelimit-remaining")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<i64>().ok());
+        let has_next = parse_link_next(resp.headers().get("link").and_then(|v| v.to_str().ok()));
+
+        if let Some(delay) = retry_delay(status, retry_after, rate_reset, rate_remaining, attempt) {
+            wait_retry(delay, cancel)?;
             continue;
         }
-        Err(_) => return Err(AppError::new("offline", "No fue posible contactar a GitHub.")),
-    };
-    let status = resp.status().as_u16();
-    let retry_after = parse_retry_after(resp.headers().get("retry-after").and_then(|v| v.to_str().ok()));
-    let rate_reset = parse_rate_reset(resp.headers().get("x-ratelimit-reset").and_then(|v| v.to_str().ok()));
-    let next_etag = resp
-        .headers()
-        .get("etag")
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_owned());
-    let rate_remaining = resp
-        .headers()
-        .get("x-ratelimit-remaining")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.parse::<i64>().ok());
-    let has_next = parse_link_next(resp.headers().get("link").and_then(|v| v.to_str().ok()));
-
-    if let Some(delay) = retry_delay(status, retry_after, rate_reset, rate_remaining, attempt) {
-        wait_retry(delay, cancel)?;
-        continue;
-    }
-    if status == 304 {
+        if status == 304 {
+            return Ok(FetchResponse {
+                etag: next_etag.or_else(|| etag.map(|s| s.to_owned())),
+                rate_remaining,
+                body: None,
+                has_next,
+            });
+        }
+        if status != 200 {
+            return Err(response_error(
+                status,
+                rate_remaining,
+                retry_after.is_some(),
+            ));
+        }
+        let mut bytes = Vec::new();
+        resp.take(20_000_001)
+            .read_to_end(&mut bytes)
+            .map_err(|_| err("Respuesta incompleta."))?;
+        if bytes.len() > 20_000_000 {
+            return Err(err("Respuesta demasiado grande."));
+        }
+        let body: Value =
+            serde_json::from_slice(&bytes).map_err(|_| err("Respuesta JSON inválida."))?;
         return Ok(FetchResponse {
-            etag: next_etag.or_else(|| etag.map(|s| s.to_owned())),
+            etag: next_etag,
             rate_remaining,
-            body: None,
+            body: Some(body),
             has_next,
         });
-    }
-    if status != 200 {
-        return Err(response_error(status, rate_remaining, retry_after.is_some()));
-    }
-    let mut bytes = Vec::new();
-    resp.take(20_000_001)
-        .read_to_end(&mut bytes)
-        .map_err(|_| err("Respuesta incompleta."))?;
-    if bytes.len() > 20_000_000 {
-        return Err(err("Respuesta demasiado grande."));
-    }
-    let body: Value =
-        serde_json::from_slice(&bytes).map_err(|_| err("Respuesta JSON inválida."))?;
-    return Ok(FetchResponse {
-        etag: next_etag,
-        rate_remaining,
-        body: Some(body),
-        has_next,
-    })
     }
     unreachable!("retry attempts are bounded")
 }
@@ -613,45 +736,85 @@ fn get_conditional_retry(
 // Metadata checks are deliberately bounded and do not perform long rate-limit retries.
 fn metadata_once(url: reqwest::Url, token: Option<&str>) -> AppResult<Value> {
     let c = client()?;
-    let mut request = c.get(url).header("User-Agent", "Formyx").header("Accept", "application/vnd.github+json");
-    if let Some(token) = token { request = request.bearer_auth(token); }
-    let response = request.send().map_err(|_| AppError::new("offline", "GitHub no está disponible."))?;
+    let mut request = c
+        .get(url)
+        .header("User-Agent", "Formyx")
+        .header("Accept", "application/vnd.github+json");
+    if let Some(token) = token {
+        request = request.bearer_auth(token);
+    }
+    let response = request
+        .send()
+        .map_err(|_| AppError::new("offline", "GitHub no está disponible."))?;
     if !response.status().is_success() {
-        return Err(AppError::new("github_metadata", "No se pudo verificar la metadata de GitHub."));
+        return Err(AppError::new(
+            "github_metadata",
+            "No se pudo verificar la metadata de GitHub.",
+        ));
     }
     let mut bytes = Vec::new();
     response.take(1_048_577).read_to_end(&mut bytes)?;
-    if bytes.len() > 1_048_576 { return Err(err("Metadata demasiado grande.")); }
+    if bytes.len() > 1_048_576 {
+        return Err(err("Metadata demasiado grande."));
+    }
     serde_json::from_slice(&bytes).map_err(|_| err("Metadata inválida."))
 }
 
 pub(crate) fn wiki_current_revision(repository_id: i64, token: Option<&str>) -> AppResult<String> {
-    if repository_id <= 0 { return Err(err("ID de repositorio inválido.")); }
-    let url = reqwest::Url::parse(&format!("https://api.github.com/repositories/{repository_id}"))
-        .map_err(|_| err("URL no válida."))?;
+    if repository_id <= 0 {
+        return Err(err("ID de repositorio inválido."));
+    }
+    let url = reqwest::Url::parse(&format!(
+        "https://api.github.com/repositories/{repository_id}"
+    ))
+    .map_err(|_| err("URL no válida."))?;
     let repo = metadata_once(url, token)?;
-    if repo["id"].as_i64() != Some(repository_id) { return Err(err("Identidad remota no válida.")); }
+    if repo["id"].as_i64() != Some(repository_id) {
+        return Err(err("Identidad remota no válida."));
+    }
     let (owner, name) = parse_repo(repo["full_name"].as_str().unwrap_or(""))?;
-    let branch = repo["default_branch"].as_str().filter(|b| !b.is_empty())
+    let branch = repo["default_branch"]
+        .as_str()
+        .filter(|b| !b.is_empty())
         .ok_or_else(|| err("Rama predeterminada desconocida."))?;
-    let mut commits = reqwest::Url::parse(&format!("https://api.github.com/repos/{owner}/{name}/commits"))
-        .map_err(|_| err("URL no válida."))?;
-    commits.query_pairs_mut().append_pair("sha", branch).append_pair("per_page", "1");
+    let mut commits = reqwest::Url::parse(&format!(
+        "https://api.github.com/repos/{owner}/{name}/commits"
+    ))
+    .map_err(|_| err("URL no válida."))?;
+    commits
+        .query_pairs_mut()
+        .append_pair("sha", branch)
+        .append_pair("per_page", "1");
     let value = metadata_once(commits, token)?;
-    value[0]["sha"].as_str().filter(|s| valid_sha(s)).map(str::to_owned)
+    value[0]["sha"]
+        .as_str()
+        .filter(|s| valid_sha(s))
+        .map(str::to_owned)
         .ok_or_else(|| err("SHA desconocido."))
 }
 
-pub(crate) fn verify_public_repository(full_name: &str, expected_id: Option<i64>) -> AppResult<i64> {
+pub(crate) fn verify_public_repository(
+    full_name: &str,
+    expected_id: Option<i64>,
+) -> AppResult<i64> {
     let (owner, name) = parse_repo(full_name)?;
-    let url = reqwest::Url::parse(&format!("https://api.github.com/repos/{owner}/{name}")).map_err(|_| err("URL no válida."))?;
+    let url = reqwest::Url::parse(&format!("https://api.github.com/repos/{owner}/{name}"))
+        .map_err(|_| err("URL no válida."))?;
     let meta = metadata_once(url, None)?;
-    let id = meta["id"].as_i64().filter(|id| *id > 0)
+    let id = meta["id"]
+        .as_i64()
+        .filter(|id| *id > 0)
         .ok_or_else(|| err("Identidad de repositorio no verificada."))?;
-    if meta["private"].as_bool() != Some(false) || meta["visibility"].as_str() != Some("public")
-        || !meta["full_name"].as_str().is_some_and(|name| name.eq_ignore_ascii_case(full_name))
-        || expected_id.is_some_and(|expected| expected != id) {
-        return Err(err("No se pudo verificar que el repositorio vinculado siga siendo público."));
+    if meta["private"].as_bool() != Some(false)
+        || meta["visibility"].as_str() != Some("public")
+        || !meta["full_name"]
+            .as_str()
+            .is_some_and(|name| name.eq_ignore_ascii_case(full_name))
+        || expected_id.is_some_and(|expected| expected != id)
+    {
+        return Err(err(
+            "No se pudo verificar que el repositorio vinculado siga siendo público.",
+        ));
     }
     Ok(id)
 }
@@ -707,45 +870,93 @@ pub(crate) async fn wiki_source_snapshot(
         if repo["id"].as_i64() != Some(repository_id) {
             return Err(err("Identidad del repositorio inesperada."));
         }
-        let full = repo["full_name"].as_str().ok_or_else(|| err("Metadata incompleta."))?;
+        let full = repo["full_name"]
+            .as_str()
+            .ok_or_else(|| err("Metadata incompleta."))?;
         let (owner, name) = parse_repo(full)?;
-        let branch = repo["default_branch"].as_str().filter(|s| !s.is_empty())
+        let branch = repo["default_branch"]
+            .as_str()
+            .filter(|s| !s.is_empty())
             .ok_or_else(|| err("Rama predeterminada no disponible."))?;
         cancelled()?;
-        let mut commit_url = reqwest::Url::parse(&format!("https://api.github.com/repos/{owner}/{name}/commits"))
-            .map_err(|_| err("URL no válida."))?;
-        commit_url.query_pairs_mut().append_pair("sha", branch).append_pair("per_page", "1");
+        let mut commit_url = reqwest::Url::parse(&format!(
+            "https://api.github.com/repos/{owner}/{name}/commits"
+        ))
+        .map_err(|_| err("URL no válida."))?;
+        commit_url
+            .query_pairs_mut()
+            .append_pair("sha", branch)
+            .append_pair("per_page", "1");
         let commits = metadata_once(commit_url, Some(&token))?;
         let commit = &commits[0];
-        let revision = commit["sha"].as_str().filter(|s| valid_sha(s))
-            .ok_or_else(|| err("SHA de commit no válido."))?.to_owned();
-        let tree_sha = commit["commit"]["tree"]["sha"].as_str().filter(|s| valid_sha(s))
-            .ok_or_else(|| err("Árbol de commit no válido."))?.to_owned();
+        let revision = commit["sha"]
+            .as_str()
+            .filter(|s| valid_sha(s))
+            .ok_or_else(|| err("SHA de commit no válido."))?
+            .to_owned();
+        let tree_sha = commit["commit"]["tree"]["sha"]
+            .as_str()
+            .filter(|s| valid_sha(s))
+            .ok_or_else(|| err("Árbol de commit no válido."))?
+            .to_owned();
         cancelled()?;
-        let tree = get(&c, &format!("/repos/{owner}/{name}/git/trees/{tree_sha}?recursive=1"), Some(&token))?;
+        let tree = get(
+            &c,
+            &format!("/repos/{owner}/{name}/git/trees/{tree_sha}?recursive=1"),
+            Some(&token),
+        )?;
         if tree["truncated"].as_bool() != Some(false) {
             return Err(err("Árbol remoto truncado o incompleto."));
         }
-        let entries = tree["tree"].as_array().ok_or_else(|| err("Árbol remoto no válido."))?;
+        let entries = tree["tree"]
+            .as_array()
+            .ok_or_else(|| err("Árbol remoto no válido."))?;
         let mut files = Vec::new();
         let mut used = 0usize;
         let mut limitations = Vec::new();
         for entry in entries {
-            if files.len() >= max_files { limitations.push("Se alcanzó el límite de archivos.".into()); break; }
-            if entry["type"].as_str() != Some("blob") { continue; }
-            let path = match entry["path"].as_str() { Some(p) if wiki_source_path_allowed(p) => p.to_owned(), _ => continue };
-            let size = match entry["size"].as_u64().and_then(|n| usize::try_from(n).ok()) { Some(n) if n <= max_bytes.saturating_sub(used) => n, _ => { limitations.push(format!("Omitido por tamaño: {path}")); continue } };
-            let sha = match entry["sha"].as_str().filter(|s| valid_sha(s)) { Some(s) => s.to_owned(), None => return Err(err("Blob remoto no válido.")) };
+            if files.len() >= max_files {
+                limitations.push("Se alcanzó el límite de archivos.".into());
+                break;
+            }
+            if entry["type"].as_str() != Some("blob") {
+                continue;
+            }
+            let path = match entry["path"].as_str() {
+                Some(p) if wiki_source_path_allowed(p) => p.to_owned(),
+                _ => continue,
+            };
+            let size = match entry["size"].as_u64().and_then(|n| usize::try_from(n).ok()) {
+                Some(n) if n <= max_bytes.saturating_sub(used) => n,
+                _ => {
+                    limitations.push(format!("Omitido por tamaño: {path}"));
+                    continue;
+                }
+            };
+            let sha = match entry["sha"].as_str().filter(|s| valid_sha(s)) {
+                Some(s) => s.to_owned(),
+                None => return Err(err("Blob remoto no válido.")),
+            };
             cancelled()?;
-            let blob = get(&c, &format!("/repos/{owner}/{name}/git/blobs/{sha}"), Some(&token))?;
-            if blob["size"].as_u64() != Some(size as u64) || blob["encoding"].as_str() != Some("base64") {
+            let blob = get(
+                &c,
+                &format!("/repos/{owner}/{name}/git/blobs/{sha}"),
+                Some(&token),
+            )?;
+            if blob["size"].as_u64() != Some(size as u64)
+                || blob["encoding"].as_str() != Some("base64")
+            {
                 limitations.push(format!("Omitido por respuesta inesperada: {path}"));
                 continue;
             }
-            let encoded = blob["content"].as_str().ok_or_else(|| err("Contenido remoto no válido."))?;
-            let bytes = decode_base64(encoded)
-                .map_err(|_| err("Contenido remoto no válido."))?;
-            if bytes.len() != size { limitations.push(format!("Omitido por tamaño inesperado: {path}")); continue; }
+            let encoded = blob["content"]
+                .as_str()
+                .ok_or_else(|| err("Contenido remoto no válido."))?;
+            let bytes = decode_base64(encoded).map_err(|_| err("Contenido remoto no válido."))?;
+            if bytes.len() != size {
+                limitations.push(format!("Omitido por tamaño inesperado: {path}"));
+                continue;
+            }
             if let Ok(text) = String::from_utf8(bytes) {
                 used += size;
                 files.push(WikiSourceFile { path, text });
@@ -753,8 +964,13 @@ pub(crate) async fn wiki_source_snapshot(
                 limitations.push(format!("Omitido por contenido binario: {path}"));
             }
         }
-        Ok(WikiSourceSnapshot { revision, files, limitations })
-    }).await
+        Ok(WikiSourceSnapshot {
+            revision,
+            files,
+            limitations,
+        })
+    })
+    .await
 }
 
 fn valid_sha(s: &str) -> bool {
@@ -767,11 +983,19 @@ fn decode_base64(s: &str) -> AppResult<Vec<u8>> {
     let mut acc = 0u32;
     let mut bits = 0;
     for b in s.bytes().filter(|b| !b.is_ascii_whitespace()) {
-        if b == b'=' { break; }
-        let value = TABLE.iter().position(|v| *v == b).ok_or_else(|| err("Contenido remoto no válido."))? as u32;
+        if b == b'=' {
+            break;
+        }
+        let value = TABLE
+            .iter()
+            .position(|v| *v == b)
+            .ok_or_else(|| err("Contenido remoto no válido."))? as u32;
         acc = (acc << 6) | value;
         bits += 6;
-        if bits >= 8 { bits -= 8; out.push((acc >> bits) as u8); }
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
     }
     Ok(out)
 }
@@ -782,11 +1006,27 @@ fn wiki_source_path_allowed(path: &str) -> bool {
     }
     let lower = path.to_ascii_lowercase();
     let name = lower.rsplit('/').next().unwrap_or("");
-    if [".env", ".npmrc", ".pypirc", ".netrc", "id_rsa", "id_ed25519", "credentials", "secrets"]
-        .iter().any(|s| name == *s || name.starts_with(&format!("{s}."))) {
+    if [
+        ".env",
+        ".npmrc",
+        ".pypirc",
+        ".netrc",
+        "id_rsa",
+        "id_ed25519",
+        "credentials",
+        "secrets",
+    ]
+    .iter()
+    .any(|s| name == *s || name.starts_with(&format!("{s}.")))
+    {
         return false;
     }
-    !lower.split('/').any(|p| matches!(p, ".git" | "node_modules" | "vendor" | "target" | "dist" | "build" | "__pycache__"))
+    !lower.split('/').any(|p| {
+        matches!(
+            p,
+            ".git" | "node_modules" | "vendor" | "target" | "dist" | "build" | "__pycache__"
+        )
+    })
 }
 
 pub struct CommitRecord {
@@ -1031,11 +1271,21 @@ pub async fn github_connect(session: tauri::State<'_, Session>, token: String) -
     let t = token.clone();
     let user = background(move || get(&client()?, "/user", Some(&t))).await?;
     {
-        let _guard = session.refresh_lock.lock().map_err(|_| err("Sesión no disponible."))?;
-        session.save(Credentials {
-            access_token: token, refresh_token: None, expires_at: None, refresh_expires_at: None,
-            login: string(&user, "login"), avatar: string(&user, "avatar_url"),
-        }, false)?;
+        let _guard = session
+            .refresh_lock
+            .lock()
+            .map_err(|_| err("Sesión no disponible."))?;
+        session.save(
+            Credentials {
+                access_token: token,
+                refresh_token: None,
+                expires_at: None,
+                refresh_expires_at: None,
+                login: string(&user, "login"),
+                avatar: string(&user, "avatar_url"),
+            },
+            false,
+        )?;
     }
     Ok(json!({"login": user["login"]}))
 }
@@ -1218,9 +1468,7 @@ pub async fn github_oauth_poll(
             let creds = Credentials {
                 access_token: token,
                 refresh_token: auth.refresh_token,
-                expires_at: auth
-                    .expires_in
-                    .map(|s| unix_now().saturating_add(s)),
+                expires_at: auth.expires_in.map(|s| unix_now().saturating_add(s)),
                 refresh_expires_at: auth
                     .refresh_token_expires_in
                     .map(|s| unix_now().saturating_add(s)),
@@ -1274,7 +1522,10 @@ pub async fn github_oauth_poll(
         .take()
     {
         {
-            let _guard = session.refresh_lock.lock().map_err(|_| err("Sesión no disponible."))?;
+            let _guard = session
+                .refresh_lock
+                .lock()
+                .map_err(|_| err("Sesión no disponible."))?;
             session.save(credentials, remember)?;
         }
     }
@@ -1326,12 +1577,19 @@ pub async fn github_disconnect(app: tauri::AppHandle) -> AppResult<()> {
     background(move || {
         let session = app.state::<Session>();
         cancel_oauth(&session)?;
-        let _guard = session.refresh_lock.lock().map_err(|_| err("Sesión no disponible."))?;
+        let _guard = session
+            .refresh_lock
+            .lock()
+            .map_err(|_| err("Sesión no disponible."))?;
         Session::delete_saved()?;
-        *session.remember.lock().map_err(|_| err("Sesión no disponible."))? = false;
+        *session
+            .remember
+            .lock()
+            .map_err(|_| err("Sesión no disponible."))? = false;
         session.persistence_pending.store(false, Ordering::SeqCst);
         session.set(None)
-    }).await
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1415,24 +1673,45 @@ pub async fn github_repos_page(
 }
 
 #[tauri::command]
-pub async fn github_import_repo(db: tauri::State<'_, Database>, session: tauri::State<'_, Session>, workspace_id: String, repository: Value) -> AppResult<Value> {
+pub async fn github_import_repo(
+    db: tauri::State<'_, Database>,
+    session: tauri::State<'_, Session>,
+    workspace_id: String,
+    repository: Value,
+) -> AppResult<Value> {
     let github_id = repository["id"]
         .as_i64()
         .filter(|id| *id > 0)
         .ok_or_else(|| err("ID de repositorio no válido."))?;
     domain::id(&workspace_id)?;
-    let token = session.token()?.ok_or_else(|| err("Conecta tu cuenta primero."))?;
+    let token = session
+        .token()?
+        .ok_or_else(|| err("Conecta tu cuenta primero."))?;
     let meta = background(move || {
         let c = client()?;
         let value = get(&c, &format!("/repositories/{github_id}"), Some(&token))?;
-        if value["id"].as_i64() != Some(github_id) { return Err(err("Identidad del repositorio inesperada.")); }
+        if value["id"].as_i64() != Some(github_id) {
+            return Err(err("Identidad del repositorio inesperada."));
+        }
         Ok(value)
-    }).await?;
-    let full = meta["full_name"].as_str().ok_or_else(|| err("Metadata incompleta."))?.to_owned();
+    })
+    .await?;
+    let full = meta["full_name"]
+        .as_str()
+        .ok_or_else(|| err("Metadata incompleta."))?
+        .to_owned();
     let (owner, name) = parse_repo(&full)?;
-    let url = meta["html_url"].as_str().filter(|u| u.starts_with("https://github.com/")).ok_or_else(|| err("URL inválida."))?.to_owned();
+    let url = meta["html_url"]
+        .as_str()
+        .filter(|u| u.starts_with("https://github.com/"))
+        .ok_or_else(|| err("URL inválida."))?
+        .to_owned();
     let description = meta["description"].as_str().unwrap_or("").to_owned();
-    let branch = meta["default_branch"].as_str().filter(|s| !s.is_empty()).unwrap_or("main").to_owned();
+    let branch = meta["default_branch"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("main")
+        .to_owned();
     db.with_connection(|c| {
         let tx = c.transaction()?;
         let workspace_exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=?1 AND archived_at IS NULL)", [&workspace_id], |r| r.get(0))?;
@@ -1528,10 +1807,14 @@ pub async fn github_link_repo(
 
     let (full_name, url, description, is_private, default_branch, github_id, warning) = match meta {
         Ok(v) => {
-            let id = v["id"].as_i64().filter(|id| *id > 0)
+            let id = v["id"]
+                .as_i64()
+                .filter(|id| *id > 0)
                 .ok_or_else(|| err("GitHub devolvió un ID de repositorio no válido."))?;
-            let full = v["full_name"].as_str()
-                .ok_or_else(|| err("GitHub devolvió metadata incompleta."))?.to_owned();
+            let full = v["full_name"]
+                .as_str()
+                .ok_or_else(|| err("GitHub devolvió metadata incompleta."))?
+                .to_owned();
             let (resolved_owner, resolved_name) = parse_repo(&full)?;
             let html = v["html_url"]
                 .as_str()
@@ -1541,7 +1824,15 @@ pub async fn github_link_repo(
             let desc = v["description"].as_str().unwrap_or("").to_owned();
             let priv_flag = v["private"].as_bool().unwrap_or(false);
             let branch = v["default_branch"].as_str().unwrap_or("main").to_owned();
-            (full, html, desc, priv_flag, branch, Some((id, resolved_owner, resolved_name)), None)
+            (
+                full,
+                html,
+                desc,
+                priv_flag,
+                branch,
+                Some((id, resolved_owner, resolved_name)),
+                None,
+            )
         }
         Err(e) => {
             let full = format!("{owner}/{name}");
@@ -1658,13 +1949,28 @@ pub async fn github_sync_project_repo(
     domain::id(&project)?;
     let _sync_guard = session.begin_sync(&project)?;
     record_project_sync_status(&db, &project, "syncing", None)?;
-    match github_sync_project_repo_inner(&db, &session, project.clone(), branch, page, force, _sync_guard.cancel_flag()).await {
+    match github_sync_project_repo_inner(
+        &db,
+        &session,
+        project.clone(),
+        branch,
+        page,
+        force,
+        _sync_guard.cancel_flag(),
+    )
+    .await
+    {
         Ok(value) => {
             record_project_sync_status(&db, &project, "ok", None)?;
             Ok(value)
         }
         Err(error) => {
-            let _ = record_project_sync_status(&db, &project, sync_error_status(&error.code), Some(&error.message));
+            let _ = record_project_sync_status(
+                &db,
+                &project,
+                sync_error_status(&error.code),
+                Some(&error.message),
+            );
             Err(error)
         }
     }
@@ -1722,17 +2028,27 @@ async fn github_sync_project_repo_inner(
     let res = background(move || {
         check_cancel(&cancel)?;
         let c = client()?;
-        let meta_path = github_id.map(|id| format!("/repositories/{id}")).unwrap_or_else(|| format!("/repos/{owner}/{name}"));
+        let meta_path = github_id
+            .map(|id| format!("/repositories/{id}"))
+            .unwrap_or_else(|| format!("/repos/{owner}/{name}"));
         let meta_res = get_conditional_retry(
             &c,
             &meta_path,
             token.as_deref(),
-            if github_id.is_some() { meta_etag.as_deref() } else { None },
+            if github_id.is_some() {
+                meta_etag.as_deref()
+            } else {
+                None
+            },
             Some(&cancel),
         )?;
         check_cancel(&cancel)?;
         let (owner, name) = if let Some(body) = meta_res.body.as_ref() {
-            body["full_name"].as_str().map(parse_repo).transpose()?.unwrap_or((owner, name))
+            body["full_name"]
+                .as_str()
+                .map(parse_repo)
+                .transpose()?
+                .unwrap_or((owner, name))
         } else {
             (owner, name)
         };
@@ -1760,8 +2076,13 @@ async fn github_sync_project_repo_inner(
             "{root}/commits?sha={}&per_page=30&page={page}",
             resolved_branch.replace(' ', "%20")
         );
-        let commits_res =
-            get_conditional_retry(&c, &commits_path, token.as_deref(), commits_etag.as_deref(), Some(&cancel))?;
+        let commits_res = get_conditional_retry(
+            &c,
+            &commits_path,
+            token.as_deref(),
+            commits_etag.as_deref(),
+            Some(&cancel),
+        )?;
         check_cancel(&cancel)?;
 
         Ok((
@@ -1778,7 +2099,14 @@ async fn github_sync_project_repo_inner(
     match res {
         Err(e) => {
             let _ = db.with_connection(|c| {
-                upsert_sync_state(c, &project, "repo_meta", None, sync_error_status(&e.code), Some(&e.message))?;
+                upsert_sync_state(
+                    c,
+                    &project,
+                    "repo_meta",
+                    None,
+                    sync_error_status(&e.code),
+                    Some(&e.message),
+                )?;
                 upsert_sync_state(
                     c,
                     &project,
@@ -1792,10 +2120,14 @@ async fn github_sync_project_repo_inner(
         }
         Ok((owner, name, resolved_branch, meta_res, branches_res, commits_res)) => {
             if let Some(body) = meta_res.body.as_ref() {
-                let returned_id = body["id"].as_i64().filter(|id| *id > 0)
+                let returned_id = body["id"]
+                    .as_i64()
+                    .filter(|id| *id > 0)
                     .ok_or_else(|| err("GitHub devolvió un ID de repositorio no válido."))?;
                 if github_id.is_some_and(|expected| expected != returned_id) {
-                    return Err(err("La identidad del repositorio cambió durante la sincronización."));
+                    return Err(err(
+                        "La identidad del repositorio cambió durante la sincronización.",
+                    ));
                 }
             }
             let repo_full = meta_res
@@ -2206,7 +2538,14 @@ fn apply_category_page(
 ) -> AppResult<CategoryPageOutcome> {
     let Some(body) = response.body.as_ref() else {
         db.with_connection(|c| {
-            upsert_sync_state(c, project, resource_key, response.etag.as_deref(), "not_modified", None)
+            upsert_sync_state(
+                c,
+                project,
+                resource_key,
+                response.etag.as_deref(),
+                "not_modified",
+                None,
+            )
         })?;
         return Ok(CategoryPageOutcome::NotModified);
     };
@@ -2222,13 +2561,20 @@ fn apply_category_page(
         })?;
         return Ok(CategoryPageOutcome::InvalidFormat(warning));
     };
-    let items = values.iter().filter_map(|value| normalize(kind, value, repo_key)).collect::<Vec<_>>();
+    let items = values
+        .iter()
+        .filter_map(|value| normalize(kind, value, repo_key))
+        .collect::<Vec<_>>();
     let item_count = items.len();
     let has_more = response.has_next.unwrap_or(values.len() >= 100);
     let etag = response.etag.as_deref();
     db.with_connection(|c| {
         let tx = c.transaction()?;
-        let current: String = tx.query_row("SELECT repository_url FROM projects WHERE id=?1", [project], |r| r.get(0))?;
+        let current: String = tx.query_row(
+            "SELECT repository_url FROM projects WHERE id=?1",
+            [project],
+            |r| r.get(0),
+        )?;
         if current != repo {
             return Err(err("El repositorio cambió durante la sincronización."));
         }
@@ -2237,18 +2583,40 @@ fn apply_category_page(
         tx.commit()?;
         Ok(())
     })?;
-    Ok(CategoryPageOutcome::Items { count: item_count, has_more })
-}
-
-fn apply_category_error(db: &Database, project: &str, resource_key: &str, error: &AppError) -> AppResult<()> {
-    db.with_connection(|c| {
-        upsert_sync_state(c, project, resource_key, None, sync_error_status(&error.code), Some(&error.message))
+    Ok(CategoryPageOutcome::Items {
+        count: item_count,
+        has_more,
     })
 }
 
-fn apply_category_limit(db: &Database, project: &str, kind: &str, resource_key: &str) -> AppResult<String> {
+fn apply_category_error(
+    db: &Database,
+    project: &str,
+    resource_key: &str,
+    error: &AppError,
+) -> AppResult<()> {
+    db.with_connection(|c| {
+        upsert_sync_state(
+            c,
+            project,
+            resource_key,
+            None,
+            sync_error_status(&error.code),
+            Some(&error.message),
+        )
+    })
+}
+
+fn apply_category_limit(
+    db: &Database,
+    project: &str,
+    kind: &str,
+    resource_key: &str,
+) -> AppResult<String> {
     let warning = format!("{kind}: límite local de páginas alcanzado");
-    db.with_connection(|c| upsert_sync_state(c, project, resource_key, None, "partial", Some(&warning)))?;
+    db.with_connection(|c| {
+        upsert_sync_state(c, project, resource_key, None, "partial", Some(&warning))
+    })?;
     Ok(warning)
 }
 
@@ -2278,7 +2646,12 @@ pub async fn github_sync(
     }
 }
 
-async fn github_sync_inner(db: &Database, session: &Session, project: String, cancel: Arc<AtomicBool>) -> AppResult<Value> {
+async fn github_sync_inner(
+    db: &Database,
+    session: &Session,
+    project: String,
+    cancel: Arc<AtomicBool>,
+) -> AppResult<Value> {
     let repo: String = db.with_connection(|c| {
         Ok(c.query_row(
             "SELECT repository_url FROM projects WHERE id=?1",
@@ -2306,10 +2679,25 @@ async fn github_sync_inner(db: &Database, session: &Session, project: String, ca
     let request_token = token.clone();
     let request_cancel = cancel.clone();
     if let Err(e) = background(move || {
-        get_conditional_retry(&root_client, &request_root, request_token.as_deref(), None, Some(&request_cancel))
-    }).await {
+        get_conditional_retry(
+            &root_client,
+            &request_root,
+            request_token.as_deref(),
+            None,
+            Some(&request_cancel),
+        )
+    })
+    .await
+    {
         let _ = db.with_connection(|c| {
-            upsert_sync_state(c, &project, "repo_meta", None, sync_error_status(&e.code), Some(&e.message))
+            upsert_sync_state(
+                c,
+                &project,
+                "repo_meta",
+                None,
+                sync_error_status(&e.code),
+                Some(&e.message),
+            )
         });
         return Err(e);
     }
@@ -2367,7 +2755,9 @@ async fn github_sync_inner(db: &Database, session: &Session, project: String, ca
                 &response,
             )?;
             match &outcome {
-                CategoryPageOutcome::Items { count: item_count, .. } => count += *item_count,
+                CategoryPageOutcome::Items {
+                    count: item_count, ..
+                } => count += *item_count,
                 CategoryPageOutcome::InvalidFormat(warning) => {
                     warnings.push(warning.clone());
                     partial.push(kind.to_owned());
@@ -2400,10 +2790,20 @@ pub async fn github_sync_project(
     record_project_sync_status(&db, &project, "syncing", None)?;
     let cancel = _sync_guard.cancel_flag();
     let result = async {
-        let repo = github_sync_project_repo_inner(&db, &session, project.clone(), None, None, None, cancel.clone()).await?;
+        let repo = github_sync_project_repo_inner(
+            &db,
+            &session,
+            project.clone(),
+            None,
+            None,
+            None,
+            cancel.clone(),
+        )
+        .await?;
         let categories = github_sync_inner(&db, &session, project.clone(), cancel).await?;
         Ok::<_, AppError>(json!({"repository": repo, "categories": categories}))
-    }.await;
+    }
+    .await;
     match result {
         Ok(value) => {
             record_project_sync_status(&db, &project, sync_result_status(&value), None)?;
@@ -2428,7 +2828,8 @@ pub async fn github_sync_all(
 ) -> AppResult<Value> {
     let _all_guard = session.begin_sync_all()?;
     let projects = db.with_connection(|c| {
-        let mut stmt = c.prepare("SELECT id FROM projects WHERE repository_url IS NOT NULL ORDER BY id")?;
+        let mut stmt =
+            c.prepare("SELECT id FROM projects WHERE repository_url IS NOT NULL ORDER BY id")?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     })?;
@@ -2441,11 +2842,21 @@ pub async fn github_sync_all(
             let guard = session.begin_sync_in_batch(&project)?;
             record_project_sync_status(&db, &project, "syncing", None)?;
             let cancel = guard.cancel_flag();
-            let repository = github_sync_project_repo_inner(&db, &session, project.clone(), None, None, None, cancel.clone()).await?;
+            let repository = github_sync_project_repo_inner(
+                &db,
+                &session,
+                project.clone(),
+                None,
+                None,
+                None,
+                cancel.clone(),
+            )
+            .await?;
             let categories = github_sync_inner(&db, &session, project.clone(), cancel).await?;
             drop(guard);
             Ok::<_, AppError>(json!({"repository": repository, "categories": categories}))
-        }.await;
+        }
+        .await;
         match result {
             Ok(value) => {
                 record_project_sync_status(&db, &project, sync_result_status(&value), None)?;
@@ -2520,7 +2931,10 @@ mod tests {
     fn fixture_response(value: &Value) -> AppResult<FetchResponse> {
         let status = value["status"].as_u64().expect("status de fixture") as u16;
         let headers = &value["headers"];
-        let etag = headers.get("etag").and_then(Value::as_str).map(str::to_owned);
+        let etag = headers
+            .get("etag")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         let rate_remaining = headers
             .get("x-ratelimit-remaining")
             .and_then(Value::as_str)
@@ -2528,10 +2942,19 @@ mod tests {
         let retry_after = headers.get("retry-after").and_then(Value::as_str);
         let has_next = parse_link_next(headers.get("link").and_then(Value::as_str));
         if status == 304 {
-            return Ok(FetchResponse { etag, rate_remaining, body: None, has_next });
+            return Ok(FetchResponse {
+                etag,
+                rate_remaining,
+                body: None,
+                has_next,
+            });
         }
         if status != 200 {
-            return Err(response_error(status, rate_remaining, retry_after.is_some()));
+            return Err(response_error(
+                status,
+                rate_remaining,
+                retry_after.is_some(),
+            ));
         }
         Ok(FetchResponse {
             etag,
@@ -2542,7 +2965,8 @@ mod tests {
     }
 
     fn fixture_db() -> (Database, std::path::PathBuf) {
-        let root = std::env::temp_dir().join(format!("formyx-github-fixtures-{}", domain::new_id()));
+        let root =
+            std::env::temp_dir().join(format!("formyx-github-fixtures-{}", domain::new_id()));
         std::fs::create_dir_all(&root).unwrap();
         let db = Database::open(&root.join("github.sqlite3")).unwrap();
         const WORKSPACE_ID: &str = "33333333-3333-4333-8333-333333333333";
@@ -2582,7 +3006,10 @@ mod tests {
         .unwrap()
     }
 
-    fn fixture_sync_state(db: &Database, resource_key: &str) -> (Option<String>, String, Option<String>) {
+    fn fixture_sync_state(
+        db: &Database,
+        resource_key: &str,
+    ) -> (Option<String>, String, Option<String>) {
         db.with_connection(|c| {
             Ok(c.query_row(
                 "SELECT etag,last_status,last_error FROM github_sync_state WHERE project_id=?1 AND resource_key=?2",
@@ -2687,7 +3114,8 @@ mod tests {
             "refresh_expires_in":7200,
             "login":"octocat",
             "avatar":""
-        })).unwrap();
+        }))
+        .unwrap();
         let migrated = Credentials::from(legacy);
         assert_eq!(migrated.expires_at, Some(0));
         assert_eq!(migrated.refresh_expires_at, None);
@@ -2784,12 +3212,27 @@ mod tests {
     #[test]
     fn retries_only_transient_or_explicit_rate_limit_responses() {
         assert_eq!(retry_delay(404, None, None, None, 0), None);
-        assert_eq!(retry_delay(403, None, Some(SystemTime::now()), Some(25), 0), None);
-        assert_eq!(retry_delay(403, None, Some(SystemTime::now()), Some(0), 0), Some(Duration::ZERO));
-        assert_eq!(retry_delay(403, Some(Duration::from_secs(3)), None, Some(10), 0), Some(Duration::from_secs(3)));
-        assert_eq!(retry_delay(429, None, None, None, 0), Some(Duration::from_secs(1)));
+        assert_eq!(
+            retry_delay(403, None, Some(SystemTime::now()), Some(25), 0),
+            None
+        );
+        assert_eq!(
+            retry_delay(403, None, Some(SystemTime::now()), Some(0), 0),
+            Some(Duration::ZERO)
+        );
+        assert_eq!(
+            retry_delay(403, Some(Duration::from_secs(3)), None, Some(10), 0),
+            Some(Duration::from_secs(3))
+        );
+        assert_eq!(
+            retry_delay(429, None, None, None, 0),
+            Some(Duration::from_secs(1))
+        );
         assert_eq!(retry_delay(503, None, None, None, MAX_RETRIES), None);
-        assert_eq!(retry_delay(429, parse_retry_after(Some("99999")), None, None, 0), Some(MAX_RETRY_WAIT));
+        assert_eq!(
+            retry_delay(429, parse_retry_after(Some("99999")), None, None, 0),
+            Some(MAX_RETRY_WAIT)
+        );
     }
 
     #[test]
@@ -2799,13 +3242,40 @@ mod tests {
         conn.execute("INSERT INTO github_cache VALUES ('old','p','issues','owner/repo:1','Old title','','','','2026-01-01')", []).unwrap();
         conn.execute("INSERT INTO github_cache VALUES ('keep','p','issues','owner/repo:2','Keep','','','','2026-01-01')", []).unwrap();
         let tx = conn.transaction().unwrap();
-        let count = upsert_cache_items(&tx, "p", vec![
-            Item { kind: "issues".into(), key: "owner/repo:1".into(), title: "Updated title".into(), state: "closed".into(), url: String::new(), body: String::new(), updated: "2026-02-01".into() },
-        ]).unwrap();
+        let count = upsert_cache_items(
+            &tx,
+            "p",
+            vec![Item {
+                kind: "issues".into(),
+                key: "owner/repo:1".into(),
+                title: "Updated title".into(),
+                state: "closed".into(),
+                url: String::new(),
+                body: String::new(),
+                updated: "2026-02-01".into(),
+            }],
+        )
+        .unwrap();
         tx.commit().unwrap();
         assert_eq!(count, 1);
-        assert_eq!(conn.query_row("SELECT title FROM github_cache WHERE remote_key='owner/repo:1'", [], |r| r.get::<_, String>(0)).unwrap(), "Updated title");
-        assert_eq!(conn.query_row("SELECT count(*) FROM github_cache WHERE project_id='p'", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+        assert_eq!(
+            conn.query_row(
+                "SELECT title FROM github_cache WHERE remote_key='owner/repo:1'",
+                [],
+                |r| r.get::<_, String>(0)
+            )
+            .unwrap(),
+            "Updated title"
+        );
+        assert_eq!(
+            conn.query_row(
+                "SELECT count(*) FROM github_cache WHERE project_id='p'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            2
+        );
     }
 
     #[test]
@@ -2813,7 +3283,13 @@ mod tests {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         conn.execute_batch("CREATE TABLE github_sync_state(id TEXT, project_id TEXT, resource_key TEXT, etag TEXT, last_synced_at TEXT, last_status TEXT, last_error TEXT, UNIQUE(project_id,resource_key));").unwrap();
         upsert_sync_state(&conn, "p", "issues:page:1", Some("tag-v1"), "ok", None).unwrap();
-        let synced: String = conn.query_row("SELECT last_synced_at FROM github_sync_state WHERE project_id='p'", [], |r| r.get(0)).unwrap();
+        let synced: String = conn
+            .query_row(
+                "SELECT last_synced_at FROM github_sync_state WHERE project_id='p'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         upsert_sync_state(&conn, "p", "issues:page:1", None, "error", Some("failed")).unwrap();
         let (etag, after, status): (Option<String>, Option<String>, String) = conn.query_row(
             "SELECT etag,last_synced_at,last_status FROM github_sync_state WHERE project_id='p'", [], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))
@@ -2821,10 +3297,22 @@ mod tests {
         assert_eq!(etag.as_deref(), Some("tag-v1"));
         assert_eq!(after.as_deref(), Some(synced.as_str()));
         assert_eq!(status, "error");
-        upsert_sync_state(&conn, "p", "issues:page:1", Some("tag-v2"), "not_modified", None).unwrap();
-        let (etag, after): (Option<String>, Option<String>) = conn.query_row(
-            "SELECT etag,last_synced_at FROM github_sync_state WHERE project_id='p'", [], |r| Ok((r.get(0)?,r.get(1)?))
-        ).unwrap();
+        upsert_sync_state(
+            &conn,
+            "p",
+            "issues:page:1",
+            Some("tag-v2"),
+            "not_modified",
+            None,
+        )
+        .unwrap();
+        let (etag, after): (Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT etag,last_synced_at FROM github_sync_state WHERE project_id='p'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
         assert_eq!(etag.as_deref(), Some("tag-v2"));
         assert!(after.unwrap() >= synced);
     }
@@ -2866,7 +3354,10 @@ mod tests {
             (
                 "branches",
                 "branches.json",
-                vec![("acme/demo:feature/login", "feature/login"), ("acme/demo:main", "main")],
+                vec![
+                    ("acme/demo:feature/login", "feature/login"),
+                    ("acme/demo:main", "main"),
+                ],
             ),
         ];
 
@@ -2880,7 +3371,11 @@ mod tests {
                 let index = (page - 1) as usize;
                 let response = fixture_response(&pages[index]).unwrap();
                 etags.push(response.etag.clone());
-                assert_eq!(response.has_next, Some(page == 1), "{fixture_name} página {page}");
+                assert_eq!(
+                    response.has_next,
+                    Some(page == 1),
+                    "{fixture_name} página {page}"
+                );
                 let resource_key = format!("{kind}:page:{page}");
                 let outcome = apply_category_page(
                     &db,
@@ -2906,12 +3401,19 @@ mod tests {
                     other => panic!("siguiente página inesperada en {fixture_name}: {other:?}"),
                 }
             }
-            assert_eq!(page, 2, "{fixture_name} debe detenerse en la segunda página");
+            assert_eq!(
+                page, 2,
+                "{fixture_name} debe detenerse en la segunda página"
+            );
             assert_eq!(counts, vec![1, 1], "{fixture_name}");
             for (index, expected_etag) in etags.iter().enumerate() {
                 let resource_key = format!("{kind}:page:{}", index + 1);
                 let (etag, status, _) = fixture_sync_state(&db, &resource_key);
-                assert_eq!(etag.as_ref(), expected_etag.as_ref(), "{fixture_name} {resource_key}");
+                assert_eq!(
+                    etag.as_ref(),
+                    expected_etag.as_ref(),
+                    "{fixture_name} {resource_key}"
+                );
                 assert_eq!(status, "ok");
             }
             let cached = fixture_cache_rows(&db)
@@ -2932,8 +3434,9 @@ mod tests {
         }
 
         let commit_pages = fixture_pages("commits.json");
-        let commit = parse_commit_value(&commit_pages[0]["body"][0], FIXTURE_REPO_KEY, "main", false)
-            .expect("el fixture de commits debe ser válido");
+        let commit =
+            parse_commit_value(&commit_pages[0]["body"][0], FIXTURE_REPO_KEY, "main", false)
+                .expect("el fixture de commits debe ser válido");
         assert_eq!(commit.message, "feat: añadir inicio de sesión");
         assert_eq!(commit.author_name, "Ana Pérez");
         assert_eq!(commit.author_login, "ana");
@@ -3032,7 +3535,9 @@ mod tests {
         assert_eq!(status, "error");
 
         assert_eq!(
-            fixture_response(&json!({"status": 401, "headers": {}, "body": {}})).unwrap_err().code,
+            fixture_response(&json!({"status": 401, "headers": {}, "body": {}}))
+                .unwrap_err()
+                .code,
             "auth_required"
         );
         assert_eq!(
@@ -3046,7 +3551,9 @@ mod tests {
             "permission"
         );
         assert_eq!(
-            fixture_response(&json!({"status": 404, "headers": {}, "body": {}})).unwrap_err().code,
+            fixture_response(&json!({"status": 404, "headers": {}, "body": {}}))
+                .unwrap_err()
+                .code,
             "remote_unavailable"
         );
 
@@ -3057,13 +3564,22 @@ mod tests {
     #[test]
     fn github_category_limit_stops_items_and_not_modified_pages() {
         assert_eq!(
-            category_next_page(1, &CategoryPageOutcome::Items { count: 1, has_more: true }),
+            category_next_page(
+                1,
+                &CategoryPageOutcome::Items {
+                    count: 1,
+                    has_more: true
+                }
+            ),
             CategoryNextPage::Continue
         );
         assert_eq!(
             category_next_page(
                 MAX_CATEGORY_PAGES,
-                &CategoryPageOutcome::Items { count: 1, has_more: true }
+                &CategoryPageOutcome::Items {
+                    count: 1,
+                    has_more: true
+                }
             ),
             CategoryNextPage::LimitReached
         );
@@ -3072,7 +3588,13 @@ mod tests {
             CategoryNextPage::LimitReached
         );
         assert_eq!(
-            category_next_page(1, &CategoryPageOutcome::Items { count: 1, has_more: false }),
+            category_next_page(
+                1,
+                &CategoryPageOutcome::Items {
+                    count: 1,
+                    has_more: false
+                }
+            ),
             CategoryNextPage::Done
         );
         assert_eq!(
@@ -3092,7 +3614,8 @@ mod tests {
             )
         })
         .unwrap();
-        let warning = apply_category_limit(&db, FIXTURE_PROJECT, "issues", "issues:page:1").unwrap();
+        let warning =
+            apply_category_limit(&db, FIXTURE_PROJECT, "issues", "issues:page:1").unwrap();
         assert!(warning.contains("límite local"));
         let (etag, status, error) = fixture_sync_state(&db, "issues:page:1");
         assert_eq!(etag.as_deref(), Some("\"issues-page-1-v1\""));

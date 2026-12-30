@@ -30,11 +30,7 @@ pub fn save_entity(
 }
 
 #[tauri::command]
-pub fn delete_entity(
-    db: tauri::State<'_, Database>,
-    table: String,
-    id: String,
-) -> AppResult<()> {
+pub fn delete_entity(db: tauri::State<'_, Database>, table: String, id: String) -> AppResult<()> {
     product::remove(db.inner(), &table, &id)
 }
 
@@ -182,11 +178,7 @@ pub fn set_labels(
 }
 
 #[tauri::command]
-pub fn save_setting(
-    db: tauri::State<'_, Database>,
-    key: String,
-    value: String,
-) -> AppResult<()> {
+pub fn save_setting(db: tauri::State<'_, Database>, key: String, value: String) -> AppResult<()> {
     product::setting(db.inner(), &key, &value)
 }
 

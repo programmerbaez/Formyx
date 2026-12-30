@@ -1,5 +1,5 @@
-use super::*;
 use super::crud::save_with_checklist_tx;
+use super::*;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ChecklistEntry {
@@ -45,7 +45,12 @@ pub(super) fn write_checklist(
             "SELECT id,title,completed,item_type FROM task_checklist_items WHERE task_id=?1 AND project_id=?2 ORDER BY position,created_at,id",
         )?;
         let rows = stmt.query_map(params![task, project], |r| {
-            Ok(ChecklistEntry { id: Some(r.get(0)?), title: r.get(1)?, completed: r.get::<_, i64>(2)? == 1, item_type: r.get(3)? })
+            Ok(ChecklistEntry {
+                id: Some(r.get(0)?),
+                title: r.get(1)?,
+                completed: r.get::<_, i64>(2)? == 1,
+                item_type: r.get(3)?,
+            })
         })?;
         rows.collect::<Result<Vec<_>, _>>()?
     };
@@ -53,7 +58,9 @@ pub(super) fn write_checklist(
         return Err(invalid("Los ítems cambiaron desde que abriste la tarea. Cierra y vuelve a abrir para revisar los cambios."));
     }
     if change.after.len() > 1000 {
-        return Err(invalid("Se permiten como máximo 1000 ítems y criterios por tarea."));
+        return Err(invalid(
+            "Se permiten como máximo 1000 ítems y criterios por tarea.",
+        ));
     }
     let mut seen = HashSet::new();
     let mut after = change.after;
@@ -72,27 +79,66 @@ pub(super) fn write_checklist(
     for old in &current {
         let id = old.id.as_deref().ok_or_else(missing)?;
         if !seen.contains(id) {
-            conn.execute("DELETE FROM task_checklist_items WHERE id=?1 AND task_id=?2 AND project_id=?3", params![id,task,project])?;
-            log_task_activity(conn,task,project,"checklist_removed",&format!("Elemento eliminado: {}",old.title),json!({"item_type":old.item_type}))?;
+            conn.execute(
+                "DELETE FROM task_checklist_items WHERE id=?1 AND task_id=?2 AND project_id=?3",
+                params![id, task, project],
+            )?;
+            log_task_activity(
+                conn,
+                task,
+                project,
+                "checklist_removed",
+                &format!("Elemento eliminado: {}", old.title),
+                json!({"item_type":old.item_type}),
+            )?;
         }
     }
     for (index, entry) in after.iter().enumerate() {
         let position = index as i64;
         let completed = if entry.completed { 1_i64 } else { 0_i64 };
         if let Some(id) = &entry.id {
-            let old = current.iter().find(|r|r.id.as_ref()==Some(id)).ok_or_else(missing)?;
+            let old = current
+                .iter()
+                .find(|r| r.id.as_ref() == Some(id))
+                .ok_or_else(missing)?;
             if old != entry {
                 conn.execute("UPDATE task_checklist_items SET title=?2,completed=?3,item_type=?4,position=?5 WHERE id=?1 AND task_id=?6 AND project_id=?7",
                     params![id,entry.title,completed,entry.item_type,position,task,project])?;
-                let event = if old.completed != entry.completed { "checklist_toggled" } else { "checklist_updated" };
-                log_task_activity(conn,task,project,event,&format!("{}: {}",if entry.completed {"Elemento completado"} else {"Elemento pendiente"},entry.title),json!({"item_type":entry.item_type,"completed":entry.completed}))?;
+                let event = if old.completed != entry.completed {
+                    "checklist_toggled"
+                } else {
+                    "checklist_updated"
+                };
+                log_task_activity(
+                    conn,
+                    task,
+                    project,
+                    event,
+                    &format!(
+                        "{}: {}",
+                        if entry.completed {
+                            "Elemento completado"
+                        } else {
+                            "Elemento pendiente"
+                        },
+                        entry.title
+                    ),
+                    json!({"item_type":entry.item_type,"completed":entry.completed}),
+                )?;
             } else {
                 conn.execute("UPDATE task_checklist_items SET position=?2 WHERE id=?1 AND task_id=?3 AND project_id=?4 AND position!=?2",params![id,position,task,project])?;
             }
         } else {
             conn.execute("INSERT INTO task_checklist_items(id,task_id,project_id,title,completed,position,item_type) VALUES(?1,?2,?3,?4,?5,?6,?7)",
                 params![domain::new_id(),task,project,entry.title,completed,position,entry.item_type])?;
-            log_task_activity(conn,task,project,"checklist_added",&format!("Elemento añadido: {}",entry.title),json!({"item_type":entry.item_type,"completed":entry.completed}))?;
+            log_task_activity(
+                conn,
+                task,
+                project,
+                "checklist_added",
+                &format!("Elemento añadido: {}", entry.title),
+                json!({"item_type":entry.item_type,"completed":entry.completed}),
+            )?;
         }
     }
     Ok(())
@@ -203,4 +249,3 @@ pub fn delete_checklist_item(db: &Database, id: &str) -> AppResult<()> {
         Ok(())
     })
 }
-

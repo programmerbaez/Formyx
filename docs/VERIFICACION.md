@@ -303,3 +303,18 @@ Comprobaciones ejecutadas:
 - `git diff --check` — correcto.
 
 Límites: no se ejecutó la aplicación nativa Tauri/WebView ni una prueba manual de recorrido; las pruebas de interfaz son de renderizado estático y no simulan envíos de formulario ni eventos de foco reales. No se probó en Windows. La validación de solapamiento es de aplicación en Rust al guardar y no un trigger SQL, por lo que bases existentes con ciclos activos solapados deberán corregirse antes de volver a guardar esos ciclos. El cierre no se expone como herramienta MCP adicional; se usa el comando Tauri y la interfaz de ciclos.
+
+## Submódulos de producto y pruebas de planificación de ciclos
+
+`src-tauri/src/product.rs` se dividió en `src-tauri/src/product/{mod,crud,checklist,backup,exchange}.rs`. `mod.rs` conserva la API pública que consumen `commands/mod.rs` y las pruebas; `crud.rs` reúne el CRUD transaccional, reglas de dominio y operaciones de ciclos y tareas, `checklist.rs` los ítems y criterios, `backup.rs` respaldos/restauración y `exchange.rs` la exportación e importación de espacios. No se añadieron dependencias ni cambió el esquema.
+
+Las pruebas de integración `cycle_validation_status_description_and_project_isolation` y `cycle_task_assignment_unassignment_and_cycle_deletion` en `src-tauri/tests/product.rs` cubren fechas inválidas, estado inválido, cambio de estado y descripción, aislamiento por proyecto, asignación y desasignación de tareas y borrado del ciclo conservando las tareas sin ciclo.
+
+Comprobaciones ejecutadas tras el cambio:
+
+- `cargo fmt --all -- --check` (desde `src-tauri`) — correcto; se normalizó el formato de 26 archivos Rust existentes con `cargo fmt --all`.
+- `cargo test --locked` (desde `src-tauri`) — correcto: 94 pruebas superadas y 3 ignoradas (77 de biblioteca, 14 de integración de producto y 3 de almacenamiento).
+- `npm run check` — correcto.
+- `git diff --check` — correcto.
+
+Límites: la normalización de formato modificó archivos Rust ajenos al módulo de producto sin cambios funcionales; no se ejecutó la aplicación nativa ni pruebas en Windows.

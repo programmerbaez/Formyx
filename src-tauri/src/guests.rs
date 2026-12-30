@@ -12,10 +12,7 @@ use rusqlite::{
     Connection, OptionalExtension, TransactionBehavior,
 };
 use serde_json::{json, Map, Value};
-use std::{
-    collections::HashSet,
-    sync::Mutex,
-};
+use std::{collections::HashSet, sync::Mutex};
 
 const PAGE_SIZE: usize = 100;
 const MAX_PAGES: usize = 10;
@@ -38,7 +35,9 @@ pub(crate) fn valid_login(input: &str) -> AppResult<String> {
         || login.starts_with('-')
         || login.ends_with('-')
         || login.contains("--")
-        || !login.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        || !login
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
     {
         return Err(invalid("Usuario GitHub inválido."));
     }
@@ -261,12 +260,7 @@ fn log_history(
     Ok(())
 }
 
-fn resolve_member(
-    c: &Connection,
-    workspace: &str,
-    login: &str,
-    role: &str,
-) -> AppResult<String> {
+fn resolve_member(c: &Connection, workspace: &str, login: &str, role: &str) -> AppResult<String> {
     if let Some(id) = c
         .query_row(
             "SELECT id FROM members WHERE workspace_id=?1 AND github_login=?2 COLLATE NOCASE",
@@ -347,7 +341,10 @@ fn upsert_guest(
         )
         .optional()?;
     if let Some((id, member_id, old_permission, old_role, status)) = existing {
-        c.execute("UPDATE members SET role=?1 WHERE id=?2", params![role, member_id])?;
+        c.execute(
+            "UPDATE members SET role=?1 WHERE id=?2",
+            params![role, member_id],
+        )?;
         if status == "removed" {
             c.execute(
                 &format!(
@@ -487,15 +484,7 @@ pub(crate) fn apply_collaborators(
             if !seen.insert(login.clone()) {
                 continue;
             }
-            match upsert_guest(
-                &tx,
-                project,
-                &workspace,
-                &login,
-                permission,
-                "sync",
-                &actor,
-            )? {
+            match upsert_guest(&tx, project, &workspace, &login, permission, "sync", &actor)? {
                 Change::Added => summary.added += 1,
                 Change::Updated => summary.updated += 1,
                 Change::Restored => summary.restored += 1,
@@ -557,13 +546,7 @@ pub(crate) fn add_collaborator(
         let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let workspace = project_workspace(&tx, project)?;
         let change = upsert_guest(
-            &tx,
-            project,
-            &workspace,
-            &login,
-            permission,
-            "manual",
-            &actor,
+            &tx, project, &workspace, &login, permission, "manual", &actor,
         )?;
         tx.commit()?;
         Ok(change)
@@ -733,11 +716,7 @@ pub fn guests_remove(
 }
 
 #[tauri::command]
-pub fn guests_open(
-    db: tauri::State<'_, Database>,
-    project: String,
-    kind: String,
-) -> AppResult<()> {
+pub fn guests_open(db: tauri::State<'_, Database>, project: String, kind: String) -> AppResult<()> {
     let repo = db
         .with_connection(|c| linked_repo(c, &project))?
         .ok_or_else(|| error("Vincula el proyecto a un repositorio de GitHub primero."))?;
@@ -832,7 +811,13 @@ mod tests {
             "octocat",
         )
         .unwrap();
-        assert_eq!(summary, Summary { added: 2, ..Summary::default() });
+        assert_eq!(
+            summary,
+            Summary {
+                added: 2,
+                ..Summary::default()
+            }
+        );
 
         let data = state(&db, PROJECT).unwrap();
         assert_eq!(data["repository"]["full_name"], "owner/code");
@@ -885,16 +870,31 @@ mod tests {
             "octocat",
         )
         .unwrap();
-        assert_eq!(second, Summary { unchanged: 2, ..Summary::default() });
+        assert_eq!(
+            second,
+            Summary {
+                unchanged: 2,
+                ..Summary::default()
+            }
+        );
         let history_count: i64 = db
-            .with_connection(|c| Ok(c.query_row("SELECT count(*) FROM project_guest_history WHERE project_id=?1", [PROJECT], |r| r.get(0))?))
+            .with_connection(|c| {
+                Ok(c.query_row(
+                    "SELECT count(*) FROM project_guest_history WHERE project_id=?1",
+                    [PROJECT],
+                    |r| r.get(0),
+                )?)
+            })
             .unwrap();
         assert_eq!(history_count, 2);
 
         let changed = apply_collaborators(
             &db,
             PROJECT,
-            &[("alice".into(), "push".into()), ("bob".into(), "maintain".into())],
+            &[
+                ("alice".into(), "push".into()),
+                ("bob".into(), "maintain".into()),
+            ],
             "octocat",
         )
         .unwrap();
@@ -948,7 +948,11 @@ mod tests {
         assert!(data["history"][0]["permission"].is_null());
         let still_assigned: String = db
             .with_connection(|c| {
-                Ok(c.query_row("SELECT assignee_id FROM tasks WHERE id=?1", [task.as_str()], |r| r.get(0))?)
+                Ok(c.query_row(
+                    "SELECT assignee_id FROM tasks WHERE id=?1",
+                    [task.as_str()],
+                    |r| r.get(0),
+                )?)
             })
             .unwrap();
         assert_eq!(still_assigned, alice_member);
@@ -1023,11 +1027,23 @@ mod tests {
         assert_eq!(data["history"][0]["actor"], "local");
         assert_eq!(data["history"][0]["source"], "manual");
         let assignee: String = db
-            .with_connection(|c| Ok(c.query_row("SELECT assignee_id FROM tasks WHERE id=?1", [&task_id], |r| r.get(0))?))
+            .with_connection(|c| {
+                Ok(c.query_row(
+                    "SELECT assignee_id FROM tasks WHERE id=?1",
+                    [&task_id],
+                    |r| r.get(0),
+                )?)
+            })
             .unwrap();
         assert_eq!(assignee, local_id);
         let member_count: i64 = db
-            .with_connection(|c| Ok(c.query_row("SELECT count(*) FROM members WHERE workspace_id=?1", [WORKSPACE], |r| r.get(0))?))
+            .with_connection(|c| {
+                Ok(c.query_row(
+                    "SELECT count(*) FROM members WHERE workspace_id=?1",
+                    [WORKSPACE],
+                    |r| r.get(0),
+                )?)
+            })
             .unwrap();
         assert_eq!(member_count, 1);
 

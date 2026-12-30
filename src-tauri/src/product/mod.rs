@@ -9,8 +9,8 @@ use rusqlite::{
     types::{Value as Sql, ValueRef},
     Connection, OptionalExtension, TransactionBehavior,
 };
-use serde_json::{json, Map, Value};
 use serde::Deserialize;
+use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -175,7 +175,16 @@ fn sql_value(key: &str, value: &Value) -> AppResult<Sql> {
         }
         return Err(invalid("Campo obligatorio."));
     }
-    if ["estimate", "enabled", "favorite", "collapsed", "completed", "position"].contains(&key) {
+    if [
+        "estimate",
+        "enabled",
+        "favorite",
+        "collapsed",
+        "completed",
+        "position",
+    ]
+    .contains(&key)
+    {
         let n = value.as_i64().ok_or_else(|| invalid("Número inválido."))?;
         let is_bool = ["enabled", "favorite", "collapsed", "completed"].contains(&key);
         let max = if is_bool {
@@ -205,8 +214,7 @@ fn sql_value(key: &str, value: &Value) -> AppResult<Sql> {
             domain::required(s, if key == "title" { 240 } else { 120 })?.to_owned(),
         ));
     }
-    if key == "category"
-        && !["pending", "active", "completed", "cancelled", "custom"].contains(&s)
+    if key == "category" && !["pending", "active", "completed", "cancelled", "custom"].contains(&s)
     {
         return Err(invalid("Categoría de columna inválida."));
     }
@@ -319,13 +327,7 @@ fn workspace_for(conn: &Connection, table: &str, id: &str) -> AppResult<String> 
     Ok(conn.query_row(&sql, [id], |r| r.get(0))?)
 }
 
-fn log(
-    conn: &Connection,
-    workspace: &str,
-    kind: &str,
-    id: &str,
-    action: &str,
-) -> AppResult<()> {
+fn log(conn: &Connection, workspace: &str, kind: &str, id: &str, action: &str) -> AppResult<()> {
     conn.execute(
         "INSERT INTO activity_logs(id,workspace_id,entity_type,entity_id,action) VALUES (?1,?2,?3,?4,?5)",
         params![domain::new_id(), workspace, kind, id, action],
@@ -454,10 +456,9 @@ pub use checklist::{
 };
 pub use crud::{
     close_cycle, create_project_with_template, delete_column_with_transfer,
-    dismiss_commit_suggestion, duplicate_column, duplicate_project, import_issue,
-    link_task_commit, move_task, move_task_to_column, open_repository, refresh_issue, remove,
-    reorder_columns, save, save_with_labels, set_labels, setting, snapshot,
-    toggle_project_favorite, unlink_task_commit,
+    dismiss_commit_suggestion, duplicate_column, duplicate_project, import_issue, link_task_commit,
+    move_task, move_task_to_column, open_repository, refresh_issue, remove, reorder_columns, save,
+    save_with_labels, set_labels, setting, snapshot, toggle_project_favorite, unlink_task_commit,
 };
 pub(crate) use crud::{link_task_commit_tx, save_with_checklist_tx};
 pub use exchange::{export_workspace, exports_dir, import_workspace};
