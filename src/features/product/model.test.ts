@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dateNow, overdue, progress, projectProgress, translate, type Row } from './model';
+import { dateNow, cycleCloseCounts, cycleCloseTargets, overdue, progress, projectProgress, translate, type Row } from './model';
 import { splitMarkdown } from './MarkdownEditor';
 import { formatBytes, initials, suggestPrefix } from './ui';
 
@@ -42,6 +42,33 @@ describe('development metrics', () => {
   it('translates status labels', () => {
     expect(translate('in_progress', 'es')).toBe('En desarrollo');
     expect(translate('in_progress', 'en')).toBe('In progress');
+  });
+});
+
+describe('cycle close planning', () => {
+  it('lists only open destination cycles sorted chronologically', () => {
+    const cycles: Row[] = [
+      { id: 'done', name: 'Sprint 0', status: 'completed', start_date: '2025-12-01' },
+      { id: 'next', name: 'Sprint 3', status: 'planned', start_date: '2026-02-01' },
+      { id: 'current', name: 'Sprint 2', status: 'active', start_date: '2026-01-15' },
+      { id: 'previous', name: 'Sprint 1', status: 'planned', start_date: '2026-01-01' },
+    ];
+    expect(cycleCloseTargets(cycles, 'current').map((cycle) => cycle.id)).toEqual(['previous', 'next']);
+  });
+
+  it('counts only unfinished tasks as moving and preserves completed or cancelled ones', () => {
+    const tasks: Row[] = [
+      { id: 'a', cycle_id: 'c', status: 'pending' },
+      { id: 'b', cycle_id: 'c', status: 'in_progress' },
+      { id: 'c', cycle_id: 'c', status: 'review' },
+      { id: 'd', cycle_id: 'c', status: 'testing' },
+      { id: 'e', cycle_id: 'c', status: 'backlog', archived_at: '2026-01-01' },
+      { id: 'f', cycle_id: 'c', status: 'completed' },
+      { id: 'g', cycle_id: 'c', status: 'cancelled' },
+      { id: 'h', cycle_id: 'other', status: 'pending' },
+      { id: 'i', cycle_id: null, status: 'pending' },
+    ];
+    expect(cycleCloseCounts(tasks, 'c')).toEqual({ moving: 5, kept: 2 });
   });
 });
 

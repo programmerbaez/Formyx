@@ -65,6 +65,7 @@ pub fn run() -> tauri::Result<()> {
             commands::delete_column_with_transfer,
             commands::move_task_to_column,
             commands::move_task,
+            commands::close_cycle,
             commands::save_checklist_item,
             commands::delete_checklist_item,
             commands::link_task_commit,

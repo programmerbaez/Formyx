@@ -349,7 +349,7 @@ pub(crate) fn activity_page(
                    AND ( \
                      (al.action='created' AND ta.event_type='created') OR \
                      (al.action='updated' AND ta.event_type IN ('updated','moved','priority_changed','commit_linked')) OR \
-                     (al.action='moved' AND ta.event_type IN ('moved','completed','reopened')) OR \
+                     (al.action='moved' AND ta.event_type IN ('moved','completed','reopened','cycle_changed')) OR \
                      (al.action='automation' AND ta.event_type='automation') OR \
                      (al.action='imported' AND ta.event_type='created') OR \
                      (al.action='synced' AND ta.event_type='updated') \
@@ -936,6 +936,36 @@ mod tests {
         )
         .unwrap();
         assert_eq!(local["total"], 3);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn activity_page_deduplicates_cycle_close_events() {
+        let (db, root) = fixture();
+        let workspace = "33333333-3333-4333-8333-333333333333";
+        let project = "11111111-1111-4111-8111-111111111111";
+        db.with_connection(|c| {
+            c.execute(
+                "INSERT INTO task_activity(id,task_id,project_id,event_type,summary,created_at) VALUES ('ta-cycle','task-2',?1,'cycle_changed','Trasladada al ciclo B','2026-02-04T10:00:00.000Z')",
+                [project],
+            )?;
+            c.execute(
+                "INSERT INTO activity_logs(id,workspace_id,entity_type,entity_id,action,created_at) VALUES ('log-cycle',?1,'tasks','task-2','moved','2026-02-04T10:00:00.500Z')",
+                [workspace],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let page = activity_page(&db, workspace.into(), None, Some(20), Some(0)).unwrap();
+        let events = page["events"].as_array().unwrap();
+        assert!(events.iter().any(|event| {
+            event["kind"] == "tasks"
+                && event["action"] == "cycle_changed"
+                && event["detail"] == "Trasladada al ciclo B"
+        }));
+        assert!(events
+            .iter()
+            .all(|event| !(event["entityId"] == "task-2" && event["action"] == "moved")));
         let _ = std::fs::remove_dir_all(root);
     }
 

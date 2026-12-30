@@ -237,6 +237,28 @@ export function projectProgress(tasks: Row[], columns: Row[]) {
   };
 }
 
+export function cycleCloseTargets(cycles: Row[], sourceId: string): Row[] {
+  return cycles
+    .filter((cycle) => cycle.id !== sourceId && text(cycle, 'status') !== 'completed')
+    .sort(
+      (a, b) =>
+        text(a, 'start_date').localeCompare(text(b, 'start_date')) ||
+        text(a, 'name').localeCompare(text(b, 'name')) ||
+        a.id.localeCompare(b.id),
+    );
+}
+
+export function cycleCloseCounts(tasks: Row[], cycleId: string) {
+  let moving = 0;
+  let kept = 0;
+  for (const task of tasks) {
+    if (task.cycle_id !== cycleId) continue;
+    if (['completed', 'cancelled'].includes(text(task, 'status'))) kept += 1;
+    else moving += 1;
+  }
+  return { moving, kept };
+}
+
 export const overdue = (r: Row) =>
   !!r.due_date &&
   text(r, 'due_date') < dateNow() &&

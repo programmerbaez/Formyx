@@ -43,6 +43,18 @@ describe('workspace activity', () => {
     expect(rows[0].entity?.title).toBe('Build');
     expect(rows[0].detail).toContain('abc123');
   });
+  it('deduplicates generic moved logs for cycle_changed task events', () => {
+    const data = fixture();
+    data.task_activity = [
+      { id: '1', task_id: 't', project_id: 'a', event_type: 'cycle_changed', summary: 'Trasladada al ciclo Beta', created_at: date },
+    ];
+    data.activity_logs = [
+      { id: '1', workspace_id: 'w', entity_type: 'tasks', entity_id: 't', action: 'moved', created_at: date },
+    ];
+    const rows = workspaceActivity(data, 'w');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ action: 'cycle_changed', detail: 'Trasladada al ciclo Beta' });
+  });
   it('groups only consecutive updates to the same project', () => {
     const data = fixture();
     data.activity_logs = [

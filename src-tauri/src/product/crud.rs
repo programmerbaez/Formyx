@@ -1,446 +1,5 @@
-//! Local application operations. SQL identifiers originate exclusively from this module.
-use crate::{
-    database::Database,
-    domain,
-    errors::{AppError, AppResult},
-};
-use rusqlite::{
-    params, params_from_iter,
-    types::{Value as Sql, ValueRef},
-    Connection, OptionalExtension, TransactionBehavior,
-};
-use serde_json::{json, Map, Value};
-use serde::Deserialize;
-use std::collections::HashSet;
-use std::path::PathBuf;
-
-const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
-const TABLES: &[&str] = &[
-    "workspaces",
-    "projects",
-    "project_columns",
-    "tasks",
-    "labels",
-    "cycles",
-    "milestones",
-    "documents",
-    "members",
-    "rules",
-    "task_labels",
-    "task_checklist_items",
-    "task_activity",
-    "mcp_trace",
-    "github_repositories",
-    "github_commits",
-    "task_commit_links",
-    "github_sync_state",
-    "github_suggestion_dismissals",
-    "activity_logs",
-    "github_cache",
-];
-
-fn invalid(msg: &str) -> AppError {
-    AppError::new("validation", msg)
-}
-
-fn missing() -> AppError {
-    AppError::new("not_found", "Registro no encontrado.")
-}
-
-fn fields(table: &str) -> AppResult<&'static [&'static str]> {
-    Ok(match table {
-        "workspaces" => &["name", "description", "color", "icon", "archived_at"],
-        "projects" => &[
-            "name",
-            "prefix",
-            "description",
-            "icon",
-            "color",
-            "status",
-            "priority",
-            "version",
-            "start_date",
-            "target_date",
-            "repository_url",
-            "archived_at",
-            "favorite",
-            "selected_branch",
-        ],
-        "project_columns" => &[
-            "name",
-            "description",
-            "color",
-            "position",
-            "category",
-            "collapsed",
-            "archived_at",
-        ],
-        "tasks" => &[
-            "title",
-            "description",
-            "status",
-            "priority",
-            "kind",
-            "estimate",
-            "due_date",
-            "cycle_id",
-            "milestone_id",
-            "assignee_id",
-            "column_id",
-            "archived_at",
-        ],
-        "labels" => &["name", "color"],
-        "cycles" => &["name", "description", "start_date", "end_date", "status"],
-        "milestones" => &["name", "description", "target_date", "status", "version"],
-        "documents" => &["title", "body", "parent_id"],
-        "members" => &["name", "role"],
-        "rules" => &["name", "trigger_status", "action_priority", "enabled"],
-        "task_checklist_items" => &["title", "completed", "position", "item_type"],
-        _ => return Err(invalid("Entidad no editable.")),
-    })
-}
-
-fn parent(table: &str) -> Option<&'static str> {
-    match table {
-        "workspaces" => None,
-        "projects" | "members" => Some("workspace_id"),
-        _ => Some("project_id"),
-    }
-}
-
-fn text<'a>(v: &'a Map<String, Value>, key: &str) -> AppResult<&'a str> {
-    v.get(key)
-        .and_then(Value::as_str)
-        .ok_or_else(|| invalid("Falta un campo obligatorio."))
-}
-
-fn exists(conn: &Connection, table: &str, id: &str) -> AppResult<()> {
-    domain::id(id)?;
-    let found: bool = conn.query_row(
-        &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE id=?1)"),
-        [id],
-        |r| r.get(0),
-    )?;
-    if !found {
-        return Err(missing());
-    }
-    Ok(())
-}
-
-pub(crate) fn valid_date(s: &str) -> bool {
-    let b = s.as_bytes();
-    if b.len() != 10
-        || b[4] != b'-'
-        || b[7] != b'-'
-        || !b
-            .iter()
-            .enumerate()
-            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
-    {
-        return false;
-    }
-    let y = s[..4].parse::<u32>().unwrap_or(0);
-    let m = s[5..7].parse::<u32>().unwrap_or(0);
-    let d = s[8..].parse::<u32>().unwrap_or(0);
-    let max = match m {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) => 29,
-        2 => 28,
-        _ => 0,
-    };
-    y > 0 && d > 0 && d <= max
-}
-
-fn sql_value(key: &str, value: &Value) -> AppResult<Sql> {
-    if value.is_null() {
-        if [
-            "version",
-            "start_date",
-            "target_date",
-            "repository_url",
-            "estimate",
-            "due_date",
-            "cycle_id",
-            "milestone_id",
-            "assignee_id",
-            "column_id",
-            "archived_at",
-            "parent_id",
-            "selected_branch",
-        ]
-        .contains(&key)
-        {
-            return Ok(Sql::Null);
-        }
-        return Err(invalid("Campo obligatorio."));
-    }
-    if ["estimate", "enabled", "favorite", "collapsed", "completed", "position"].contains(&key) {
-        let n = value.as_i64().ok_or_else(|| invalid("Número inválido."))?;
-        let is_bool = ["enabled", "favorite", "collapsed", "completed"].contains(&key);
-        let max = if is_bool {
-            1
-        } else if key == "position" {
-            1_000_000
-        } else {
-            100_000
-        };
-        if n < 0 || n > max {
-            return Err(invalid("Número fuera de rango."));
-        }
-        return Ok(Sql::Integer(n));
-    }
-    let s = value.as_str().ok_or_else(|| invalid("Texto inválido."))?;
-    if key == "repository_url" && s.trim().is_empty() {
-        return Ok(Sql::Null);
-    }
-    if key == "selected_branch" && s.trim().is_empty() {
-        return Ok(Sql::Null);
-    }
-    if key == "prefix" {
-        return Ok(Sql::Text(domain::prefix(s)?));
-    }
-    if key == "name" || key == "title" {
-        return Ok(Sql::Text(
-            domain::required(s, if key == "title" { 240 } else { 120 })?.to_owned(),
-        ));
-    }
-    if key == "category"
-        && !["pending", "active", "completed", "cancelled", "custom"].contains(&s)
-    {
-        return Err(invalid("Categoría de columna inválida."));
-    }
-    if key == "item_type" && !["item", "criterion"].contains(&s) {
-        return Err(invalid("Tipo de elemento inválido."));
-    }
-    let max = if key == "body" {
-        500_000
-    } else if key == "description" {
-        50_000
-    } else if key == "selected_branch" || key == "icon" {
-        255
-    } else {
-        2048
-    };
-    if s.len() > max || s.contains('\0') {
-        return Err(invalid("Texto demasiado largo o inválido."));
-    }
-    if key.ends_with("_date") && !valid_date(s) {
-        return Err(invalid("Fecha inválida."));
-    }
-    if key.ends_with("_id") {
-        domain::id(s)?;
-    }
-    if key == "repository_url" {
-        crate::github::parse_repo(s)?;
-    }
-    if key == "color"
-        && (s.len() != 7 || !s.starts_with('#') || !s[1..].bytes().all(|b| b.is_ascii_hexdigit()))
-    {
-        return Err(invalid("Color inválido."));
-    }
-    if key == "archived_at" && !valid_date(s) {
-        return Err(invalid("Fecha de archivo inválida."));
-    }
-    Ok(Sql::Text(s.to_owned()))
-}
-
-pub fn status_for_category(category: &str) -> &'static str {
-    match category {
-        "completed" => "completed",
-        "cancelled" => "cancelled",
-        "pending" => "pending",
-        "active" | "custom" => "in_progress",
-        _ => "backlog",
-    }
-}
-
-fn category_for_status(status: &str) -> &'static str {
-    match status {
-        "completed" => "completed",
-        "cancelled" => "cancelled",
-        "backlog" | "pending" => "pending",
-        _ => "active",
-    }
-}
-
-pub fn log_task_activity(
-    conn: &Connection,
-    task_id: &str,
-    project_id: &str,
-    event_type: &str,
-    summary: &str,
-    meta: Value,
-) -> AppResult<()> {
-    conn.execute(
-        "INSERT INTO task_activity(id,task_id,project_id,event_type,summary,meta) VALUES (?1,?2,?3,?4,?5,?6)",
-        params![
-            domain::new_id(),
-            task_id,
-            project_id,
-            event_type,
-            summary,
-            meta.to_string()
-        ],
-    )?;
-    Ok(())
-}
-
-fn rows(conn: &Connection, query: &str, args: &[&dyn rusqlite::ToSql]) -> AppResult<Vec<Value>> {
-    let mut stmt = conn.prepare(query)?;
-    let names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
-    let data = stmt
-        .query_map(args, |r| {
-            let mut obj = Map::new();
-            for (i, name) in names.iter().enumerate() {
-                let v = match r.get_ref(i)? {
-                    ValueRef::Null => Value::Null,
-                    ValueRef::Integer(n) => json!(n),
-                    ValueRef::Real(n) => json!(n),
-                    ValueRef::Text(s) => json!(String::from_utf8_lossy(s)),
-                    ValueRef::Blob(_) => Value::Null,
-                };
-                obj.insert(name.clone(), v);
-            }
-            Ok(Value::Object(obj))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(data)
-}
-
-fn workspace_for(conn: &Connection, table: &str, id: &str) -> AppResult<String> {
-    let sql = match table {
-        "workspaces" => "SELECT id FROM workspaces WHERE id=?1".to_owned(),
-        "projects" | "members" => format!("SELECT workspace_id FROM {table} WHERE id=?1"),
-        _ => format!(
-            "SELECT p.workspace_id FROM {table} t JOIN projects p ON p.id=t.project_id WHERE t.id=?1"
-        ),
-    };
-    Ok(conn.query_row(&sql, [id], |r| r.get(0))?)
-}
-
-fn log(
-    conn: &Connection,
-    workspace: &str,
-    kind: &str,
-    id: &str,
-    action: &str,
-) -> AppResult<()> {
-    conn.execute(
-        "INSERT INTO activity_logs(id,workspace_id,entity_type,entity_id,action) VALUES (?1,?2,?3,?4,?5)",
-        params![domain::new_id(), workspace, kind, id, action],
-    )?;
-    Ok(())
-}
-
-fn patch(conn: &Connection, table: &str, id: &str, values: &Map<String, Value>) -> AppResult<()> {
-    let allowed = fields(table)?;
-    let mut cols = Vec::new();
-    let mut args = Vec::new();
-    for (k, v) in values {
-        if !allowed.contains(&k.as_str()) {
-            return Err(invalid("Campo no permitido."));
-        }
-        cols.push(format!("{k}=?"));
-        args.push(sql_value(k, v)?);
-    }
-    if !cols.is_empty() {
-        args.push(Sql::Text(id.to_owned()));
-        conn.execute(
-            &format!("UPDATE {table} SET {} WHERE id=?", cols.join(",")),
-            params_from_iter(args),
-        )?;
-    }
-    Ok(())
-}
-
-fn active_parent(conn: &Connection, table: &str, id: &str) -> AppResult<()> {
-    exists(conn, table, id)?;
-    let query = if table == "workspaces" {
-        "SELECT archived_at IS NULL FROM workspaces WHERE id=?1"
-    } else {
-        "SELECT p.archived_at IS NULL AND p.status!='archived' AND w.archived_at IS NULL FROM projects p JOIN workspaces w ON p.workspace_id=w.id WHERE p.id=?1"
-    };
-    if !conn.query_row(query, [id], |r| r.get::<_, bool>(0))? {
-        return Err(invalid("El contenedor está archivado."));
-    }
-    Ok(())
-}
-
-fn apply_rules(conn: &Connection, id: &str, previous: Option<&str>) -> AppResult<()> {
-    let (project, status): (String, String) = conn.query_row(
-        "SELECT project_id,status FROM tasks WHERE id=?1",
-        [id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
-    if previous == Some(status.as_str()) {
-        return Ok(());
-    }
-    let result: Option<String> = conn
-        .query_row(
-            "SELECT action_priority FROM rules WHERE project_id=?1 AND trigger_status=?2 AND enabled=1 ORDER BY id LIMIT 1",
-            params![project, status],
-            |r| r.get(0),
-        )
-        .optional()?;
-    if let Some(priority) = result {
-        conn.execute(
-            "UPDATE tasks SET priority=?2 WHERE id=?1",
-            params![id, priority],
-        )?;
-        let w = workspace_for(conn, "tasks", id)?;
-        log(conn, &w, "tasks", id, "automation")?;
-        log_task_activity(
-            conn,
-            id,
-            &project,
-            "priority_changed",
-            &format!("Prioridad ajustada automáticamente a {priority}"),
-            json!({"priority": priority, "automation": true}),
-        )?;
-    }
-    Ok(())
-}
-
-fn insert_template_columns(conn: &Connection, project_id: &str, template: &str) -> AppResult<()> {
-    let defs: &[(&str, &str, &str)] = match template {
-        "empty" => &[],
-        "kanban" => &[
-            ("Pendiente", "pending", "#3b82f6"),
-            ("En progreso", "active", "#6366f1"),
-            ("Completado", "completed", "#16a34a"),
-        ],
-        "release" => &[
-            ("Planificación", "pending", "#64748b"),
-            ("Desarrollo", "active", "#6366f1"),
-            ("Compilación", "active", "#d97706"),
-            ("Pruebas", "active", "#0d9488"),
-            ("Publicación", "completed", "#16a34a"),
-        ],
-        "software" => &[
-            ("Backlog", "pending", "#64748b"),
-            ("Fases pendientes", "pending", "#3b82f6"),
-            ("En desarrollo", "active", "#6366f1"),
-            ("En pruebas", "active", "#0d9488"),
-            ("Fases terminadas", "completed", "#16a34a"),
-        ],
-        _ => return Err(invalid("Plantilla desconocida.")),
-    };
-    for (idx, (name, category, color)) in defs.iter().enumerate() {
-        conn.execute(
-            "INSERT INTO project_columns(id,project_id,name,color,position,category) VALUES (?1,?2,?3,?4,?5,?6)",
-            params![
-                domain::new_id(),
-                project_id,
-                name,
-                color,
-                idx as i64,
-                category
-            ],
-        )?;
-    }
-    Ok(())
-}
+use super::*;
+use super::checklist::{save_with_checklist, write_checklist, ChecklistChange};
 
 pub fn snapshot(db: &Database) -> AppResult<Value> {
     db.with_connection(|conn| {
@@ -493,37 +52,6 @@ pub fn save_with_labels(
     labels: Option<Vec<String>>,
 ) -> AppResult<String> {
     save_with_checklist(db, table, id, scope, values, labels, None)
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct ChecklistEntry {
-    pub id: Option<String>,
-    pub title: String,
-    pub completed: bool,
-    pub item_type: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ChecklistChange {
-    pub before: Vec<ChecklistEntry>,
-    pub after: Vec<ChecklistEntry>,
-}
-
-pub fn save_with_checklist(
-    db: &Database,
-    table: &str,
-    id: Option<String>,
-    scope: Option<String>,
-    values: Value,
-    labels: Option<Vec<String>>,
-    checklist: Option<ChecklistChange>,
-) -> AppResult<String> {
-    db.with_connection(|conn| {
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let result = save_with_checklist_tx(&tx, table, id, scope, values, labels, checklist)?;
-        tx.commit()?;
-        Ok(result)
-    })
 }
 
 pub(crate) fn save_with_checklist_tx(
@@ -695,6 +223,27 @@ pub(crate) fn save_with_checklist_tx(
         };
 
         patch(&tx, table, &id, values)?;
+
+        if table == "cycles" {
+            let (project_id, start_date, end_date, status): (String, String, String, String) = tx
+                .query_row(
+                    "SELECT project_id,start_date,end_date,status FROM cycles WHERE id=?1",
+                    [&id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )?;
+            if status == "active" {
+                let overlap: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM cycles WHERE project_id=?1 AND id<>?2 AND status='active' AND start_date<=?3 AND end_date>=?4)",
+                    params![project_id, &id, &end_date, &start_date],
+                    |r| r.get(0),
+                )?;
+                if overlap {
+                    return Err(invalid(
+                        "No puede haber dos ciclos activos solapados en el mismo proyecto.",
+                    ));
+                }
+            }
+        }
 
         if table == "projects" {
             if values.contains_key("status") {
@@ -1292,6 +841,103 @@ pub fn delete_column_with_transfer(
     })
 }
 
+pub fn close_cycle(
+    db: &Database,
+    id: &str,
+    target_cycle_id: Option<String>,
+) -> AppResult<usize> {
+    domain::id(id)?;
+    if let Some(ref target) = target_cycle_id {
+        domain::id(target)?;
+    }
+    db.with_connection(|conn| {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (project_id, cycle_name, status): (String, String, String) = tx
+            .query_row(
+                "SELECT project_id,name,status FROM cycles WHERE id=?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .map_err(|_| missing())?;
+        active_parent(&tx, "projects", &project_id)?;
+        if status == "completed" {
+            return Err(invalid("El ciclo ya está cerrado."));
+        }
+
+        let target_name: Option<String> = if let Some(ref target) = target_cycle_id {
+            if target == id {
+                return Err(invalid(
+                    "El ciclo destino debe ser distinto del ciclo que se cierra.",
+                ));
+            }
+            let target_row: Option<(String, String, String)> = tx
+                .query_row(
+                    "SELECT project_id,name,status FROM cycles WHERE id=?1",
+                    [target],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?;
+            let (target_project, target_name, target_status) =
+                target_row.ok_or_else(|| invalid("Ciclo de destino no encontrado."))?;
+            if target_project != project_id {
+                return Err(invalid("El ciclo destino pertenece a otro proyecto."));
+            }
+            if target_status == "completed" {
+                return Err(invalid("El ciclo destino ya está cerrado."));
+            }
+            Some(target_name)
+        } else {
+            None
+        };
+
+        let task_ids: Vec<String> = {
+            let mut stmt = tx.prepare(
+                "SELECT id FROM tasks WHERE cycle_id=?1 AND status NOT IN ('completed','cancelled') ORDER BY position,number,id",
+            )?;
+            let ids = stmt
+                .query_map([id], |r| r.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            ids
+        };
+        let target_ref = target_cycle_id.as_deref();
+        let summary = match &target_name {
+            Some(name) => format!("Trasladada al ciclo {name} al cerrar {cycle_name}"),
+            None => format!("Trasladada al backlog al cerrar {cycle_name}"),
+        };
+        for task_id in &task_ids {
+            tx.execute(
+                "UPDATE tasks SET cycle_id=?2 WHERE id=?1",
+                params![task_id, target_ref],
+            )?;
+            log_task_activity(
+                &tx,
+                task_id,
+                &project_id,
+                "cycle_changed",
+                &summary,
+                json!({
+                    "from_cycle_id": id,
+                    "from_cycle": cycle_name,
+                    "to_cycle_id": target_ref,
+                    "to_cycle": target_name,
+                    "reason": "cycle_closed"
+                }),
+            )?;
+            let w = workspace_for(&tx, "tasks", task_id)?;
+            log(&tx, &w, "tasks", task_id, "moved")?;
+        }
+
+        tx.execute(
+            "UPDATE cycles SET status='completed' WHERE id=?1",
+            [id],
+        )?;
+        let w = workspace_for(&tx, "cycles", id)?;
+        log(&tx, &w, "cycles", id, "completed")?;
+        tx.commit()?;
+        Ok(task_ids.len())
+    })
+}
+
 pub fn remove(db: &Database, table: &str, id: &str) -> AppResult<()> {
     if table == "project_columns" {
         return delete_column_with_transfer(db, id, None);
@@ -1504,178 +1150,6 @@ pub fn move_task(
     })
 }
 
-// The editor sends a before/after snapshot only when the checklist changed.
-// Refuse stale edits so a background team sync cannot be silently overwritten.
-fn write_checklist(
-    conn: &Connection,
-    task: &str,
-    project: &str,
-    change: ChecklistChange,
-) -> AppResult<()> {
-    let current = {
-        let mut stmt = conn.prepare(
-            "SELECT id,title,completed,item_type FROM task_checklist_items WHERE task_id=?1 AND project_id=?2 ORDER BY position,created_at,id",
-        )?;
-        let rows = stmt.query_map(params![task, project], |r| {
-            Ok(ChecklistEntry { id: Some(r.get(0)?), title: r.get(1)?, completed: r.get::<_, i64>(2)? == 1, item_type: r.get(3)? })
-        })?;
-        rows.collect::<Result<Vec<_>, _>>()?
-    };
-    if current != change.before {
-        return Err(invalid("Los ítems cambiaron desde que abriste la tarea. Cierra y vuelve a abrir para revisar los cambios."));
-    }
-    if change.after.len() > 1000 {
-        return Err(invalid("Se permiten como máximo 1000 ítems y criterios por tarea."));
-    }
-    let mut seen = HashSet::new();
-    let mut after = change.after;
-    for entry in &mut after {
-        entry.title = domain::required(&entry.title, 240)?.to_owned();
-        if !["item", "criterion"].contains(&entry.item_type.as_str()) {
-            return Err(invalid("Tipo de elemento inválido."));
-        }
-        if let Some(id) = &entry.id {
-            domain::id(id)?;
-            if !seen.insert(id.clone()) || !current.iter().any(|r| r.id.as_ref() == Some(id)) {
-                return Err(invalid("Elemento duplicado o de otra tarea."));
-            }
-        }
-    }
-    for old in &current {
-        let id = old.id.as_deref().ok_or_else(missing)?;
-        if !seen.contains(id) {
-            conn.execute("DELETE FROM task_checklist_items WHERE id=?1 AND task_id=?2 AND project_id=?3", params![id,task,project])?;
-            log_task_activity(conn,task,project,"checklist_removed",&format!("Elemento eliminado: {}",old.title),json!({"item_type":old.item_type}))?;
-        }
-    }
-    for (index, entry) in after.iter().enumerate() {
-        let position = index as i64;
-        let completed = if entry.completed { 1_i64 } else { 0_i64 };
-        if let Some(id) = &entry.id {
-            let old = current.iter().find(|r|r.id.as_ref()==Some(id)).ok_or_else(missing)?;
-            if old != entry {
-                conn.execute("UPDATE task_checklist_items SET title=?2,completed=?3,item_type=?4,position=?5 WHERE id=?1 AND task_id=?6 AND project_id=?7",
-                    params![id,entry.title,completed,entry.item_type,position,task,project])?;
-                let event = if old.completed != entry.completed { "checklist_toggled" } else { "checklist_updated" };
-                log_task_activity(conn,task,project,event,&format!("{}: {}",if entry.completed {"Elemento completado"} else {"Elemento pendiente"},entry.title),json!({"item_type":entry.item_type,"completed":entry.completed}))?;
-            } else {
-                conn.execute("UPDATE task_checklist_items SET position=?2 WHERE id=?1 AND task_id=?3 AND project_id=?4 AND position!=?2",params![id,position,task,project])?;
-            }
-        } else {
-            conn.execute("INSERT INTO task_checklist_items(id,task_id,project_id,title,completed,position,item_type) VALUES(?1,?2,?3,?4,?5,?6,?7)",
-                params![domain::new_id(),task,project,entry.title,completed,position,entry.item_type])?;
-            log_task_activity(conn,task,project,"checklist_added",&format!("Elemento añadido: {}",entry.title),json!({"item_type":entry.item_type,"completed":entry.completed}))?;
-        }
-    }
-    Ok(())
-}
-
-pub fn save_checklist_item(
-    db: &Database,
-    id: Option<String>,
-    task_id: String,
-    title: Option<String>,
-    completed: Option<bool>,
-) -> AppResult<String> {
-    domain::id(&task_id)?;
-    db.with_connection(|conn| {
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let project_id: String = tx
-            .query_row("SELECT project_id FROM tasks WHERE id=?1", [&task_id], |r| r.get(0))
-            .map_err(|_| missing())?;
-        active_parent(&tx, "projects", &project_id)?;
-
-        if let Some(item_id) = id {
-            domain::id(&item_id)?;
-            let (old_title, old_comp): (String, i64) = tx
-                .query_row(
-                    "SELECT title,completed FROM task_checklist_items WHERE id=?1 AND task_id=?2",
-                    params![item_id, task_id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .map_err(|_| missing())?;
-            if let Some(ref t) = title {
-                let clean = domain::required(t, 240)?;
-                tx.execute(
-                    "UPDATE task_checklist_items SET title=?2 WHERE id=?1",
-                    params![item_id, clean],
-                )?;
-            }
-            if let Some(comp) = completed {
-                let val = if comp { 1_i64 } else { 0_i64 };
-                tx.execute(
-                    "UPDATE task_checklist_items SET completed=?2 WHERE id=?1",
-                    params![item_id, val],
-                )?;
-                if val != old_comp {
-                    log_task_activity(
-                        &tx,
-                        &task_id,
-                        &project_id,
-                        "checklist_toggled",
-                        &format!(
-                            "Checklist {}: {}",
-                            if comp { "completado" } else { "pendiente" },
-                            title.as_deref().unwrap_or(&old_title)
-                        ),
-                        json!({"completed": comp}),
-                    )?;
-                }
-            }
-            tx.commit()?;
-            Ok(item_id)
-        } else {
-            let raw_title = title.ok_or_else(|| invalid("El título del elemento es obligatorio."))?;
-            let clean = domain::required(&raw_title, 240)?;
-            let pos: i64 = tx.query_row(
-                "SELECT coalesce(max(position),-1)+1 FROM task_checklist_items WHERE task_id=?1",
-                [&task_id],
-                |r| r.get(0),
-            )?;
-            let new_id = domain::new_id();
-            tx.execute(
-                "INSERT INTO task_checklist_items(id,task_id,project_id,title,completed,position) VALUES (?1,?2,?3,?4,?5,?6)",
-                params![new_id, task_id, project_id, clean, if completed.unwrap_or(false) { 1 } else { 0 }, pos],
-            )?;
-            log_task_activity(
-                &tx,
-                &task_id,
-                &project_id,
-                "checklist_added",
-                &format!("Checklist añadido: {clean}"),
-                json!({}),
-            )?;
-            tx.commit()?;
-            Ok(new_id)
-        }
-    })
-}
-
-pub fn delete_checklist_item(db: &Database, id: &str) -> AppResult<()> {
-    domain::id(id)?;
-    db.with_connection(|conn| {
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (task_id, project_id, title): (String, String, String) = tx
-            .query_row(
-                "SELECT task_id,project_id,title FROM task_checklist_items WHERE id=?1",
-                [id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .map_err(|_| missing())?;
-        tx.execute("DELETE FROM task_checklist_items WHERE id=?1", [id])?;
-        log_task_activity(
-            &tx,
-            &task_id,
-            &project_id,
-            "checklist_removed",
-            &format!("Checklist eliminado: {title}"),
-            json!({}),
-        )?;
-        tx.commit()?;
-        Ok(())
-    })
-}
-
 pub fn link_task_commit(db: &Database, task_id: &str, commit_id: &str) -> AppResult<String> {
     db.with_connection(|conn| {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1872,86 +1346,6 @@ pub fn setting(db: &Database, key: &str, value: &str) -> AppResult<()> {
     })
 }
 
-pub fn backup_dir(db: &Database) -> AppResult<PathBuf> {
-    let dir = db
-        .path()
-        .parent()
-        .ok_or_else(|| invalid("Ruta inválida."))?
-        .join("backups");
-    std::fs::create_dir_all(&dir)?;
-    Ok(dir)
-}
-
-pub fn list_backups(db: &Database) -> AppResult<Value> {
-    let dir = backup_dir(db)?;
-    let mut files = Vec::new();
-    for entry in std::fs::read_dir(&dir)? {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if safe_backup(&name) && entry.file_type()?.is_file() {
-            files.push(json!({"name": name, "bytes": entry.metadata()?.len()}));
-        }
-    }
-    Ok(json!({"directory": dir.to_string_lossy(), "files": files}))
-}
-
-fn safe_backup(name: &str) -> bool {
-    let inner = name
-        .strip_prefix("devflow-pre-v3-")
-        .or_else(|| name.strip_prefix("devflow-"))
-        .and_then(|s| s.strip_suffix(".sqlite3"));
-    inner
-        .map(|s| uuid::Uuid::parse_str(s).is_ok())
-        .unwrap_or(false)
-}
-
-pub fn backup(db: &Database) -> AppResult<String> {
-    let name = format!("devflow-{}.sqlite3", domain::new_id());
-    let path = backup_dir(db)?.join(&name);
-    db.with_connection(|c| {
-        c.execute("VACUUM INTO ?1", [path.to_string_lossy().as_ref()])?;
-        Ok(())
-    })?;
-    Ok(name)
-}
-
-pub fn restore(db: &Database, name: &str) -> AppResult<String> {
-    if !safe_backup(name) {
-        return Err(invalid("Nombre de copia inválido."));
-    }
-    let path = backup_dir(db)?.join(name);
-    if !std::fs::symlink_metadata(&path)?.file_type().is_file() {
-        return Err(invalid("Copia no válida."));
-    }
-    let source = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    source.pragma_update(None, "trusted_schema", "OFF")?;
-    let ok: String = source.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
-    let version: i64 = source.query_row("SELECT max(version) FROM schema_migrations", [], |r| r.get(0))?;
-    if ok != "ok" || version != crate::database::SCHEMA_VERSION {
-        return Err(invalid("Copia dañada o incompatible."));
-    }
-    let fk: bool = source.query_row("SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check)", [], |r| r.get(0))?;
-    if fk {
-        return Err(invalid("La copia contiene referencias inválidas."));
-    }
-    for table in TABLES {
-        source.prepare(&format!("SELECT * FROM {table} LIMIT 0"))?;
-    }
-    let previous = format!("devflow-{}.sqlite3", domain::new_id());
-    let previous_path = backup_dir(db)?.join(&previous);
-    db.with_connection(|dest| {
-        let schema = "SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name";
-        if rows(dest, schema, &[])? != rows(&source, schema, &[])? {
-            return Err(invalid("La estructura de la copia no coincide con esta versión."));
-        }
-        dest.execute("VACUUM INTO ?1", [previous_path.to_string_lossy().as_ref()])?;
-        let b = rusqlite::backup::Backup::new(&source, dest)?;
-        b.run_to_completion(32, std::time::Duration::from_millis(20), None)?;
-        Ok(())
-    })?;
-    Ok(previous)
-}
-
 // Import is explicitly local-only and never writes to GitHub.
 pub fn import_issue(db: &Database, project: &str, key: &str) -> AppResult<String> {
     db.with_connection(|conn| {
@@ -2025,312 +1419,6 @@ pub fn import_issue(db: &Database, project: &str, key: &str) -> AppResult<String
         tx.commit()?;
         Ok(id)
     })
-}
-
-// Portable workspace packages: manual exchange; import creates a new isolated copy.
-const EXCHANGE_TABLES: &[&str] = &[
-    "workspaces",
-    "projects",
-    "project_columns",
-    "members",
-    "cycles",
-    "milestones",
-    "documents",
-    "labels",
-    "rules",
-    "tasks",
-    "task_checklist_items",
-    "task_labels",
-];
-const PACKAGE_LIMIT: usize = 10_000_000;
-
-pub fn exports_dir(db: &Database) -> AppResult<PathBuf> {
-    let dir = db
-        .path()
-        .parent()
-        .ok_or_else(|| invalid("Ruta inválida."))?
-        .join("exports");
-    std::fs::create_dir_all(&dir)?;
-    Ok(dir)
-}
-
-pub fn export_workspace(db: &Database, id: &str) -> AppResult<String> {
-    domain::id(id)?;
-    let bundle = db.with_connection(|c| {
-        exists(c, "workspaces", id)?;
-        let mut data = Map::new();
-        for table in EXCHANGE_TABLES {
-            let query = match *table {
-                "workspaces" => "SELECT * FROM workspaces WHERE id=?1".to_owned(),
-                "projects" | "members" => format!("SELECT * FROM {table} WHERE workspace_id=?1"),
-                _ => format!(
-                    "SELECT a.* FROM {table} a JOIN projects p ON p.id=a.project_id WHERE p.workspace_id=?1"
-                ),
-            };
-            data.insert(table.to_string(), json!(rows(c, &query, &[&id])?));
-        }
-        Ok(json!({"format":"devflow-workspace","version":2,"data":data}))
-    })?;
-    let bytes = serde_json::to_vec_pretty(&bundle)
-        .map_err(|_| invalid("No se pudo preparar el paquete."))?;
-    if bytes.len() > PACKAGE_LIMIT {
-        return Err(invalid(
-            "El espacio supera el límite de 10 MB del intercambio.",
-        ));
-    }
-    let path = exports_dir(db)?.join(format!("workspace-{}.devflow.json", domain::new_id()));
-    use std::io::Write;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)?;
-    file.write_all(&bytes)?;
-    file.sync_all()?;
-    Ok(path.to_string_lossy().into_owned())
-}
-
-type IdMap = std::collections::HashMap<(String, String), String>;
-
-fn package_rows<'a>(data: &'a Map<String, Value>, table: &str) -> AppResult<&'a Vec<Value>> {
-    data.get(table)
-        .and_then(Value::as_array)
-        .ok_or_else(|| invalid("Paquete incompleto."))
-}
-
-fn package_row(row: &Value) -> AppResult<&Map<String, Value>> {
-    row.as_object()
-        .ok_or_else(|| invalid("Registro de paquete inválido."))
-}
-
-fn mapped(map: &IdMap, table: &str, id: &str) -> AppResult<String> {
-    map.get(&(table.to_owned(), id.to_owned()))
-        .cloned()
-        .ok_or_else(|| invalid("Referencia externa o inexistente en el paquete."))
-}
-
-fn insert_copy(
-    conn: &Connection,
-    table: &str,
-    row: &Map<String, Value>,
-    ids: &IdMap,
-) -> AppResult<String> {
-    let id = mapped(ids, table, text(row, "id")?)?;
-    let mut values = Vec::<(String, Sql)>::new();
-    values.push(("id".into(), Sql::Text(id.clone())));
-    if let Some(col) = parent(table) {
-        let target = if col == "workspace_id" {
-            "workspaces"
-        } else {
-            "projects"
-        };
-        values.push((
-            col.into(),
-            Sql::Text(mapped(ids, target, text(row, col)?)?),
-        ));
-    }
-    if table == "task_checklist_items" {
-        values.push((
-            "task_id".into(),
-            Sql::Text(mapped(ids, "tasks", text(row, "task_id")?)?),
-        ));
-    }
-    for key in fields(table)? {
-        let Some(v) = row.get(*key) else {
-            continue;
-        };
-        if *key == "parent_id" {
-            continue;
-        }
-        let v = match *key {
-            "cycle_id" | "milestone_id" | "assignee_id" | "column_id" if !v.is_null() => {
-                let target = match *key {
-                    "cycle_id" => "cycles",
-                    "milestone_id" => "milestones",
-                    "column_id" => "project_columns",
-                    _ => "members",
-                };
-                json!(mapped(
-                    ids,
-                    target,
-                    v.as_str().ok_or_else(|| invalid("Referencia inválida."))?
-                )?)
-            }
-            "name" if table == "workspaces" => json!(format!(
-                "{} (copia)",
-                v.as_str()
-                    .ok_or_else(|| invalid("Nombre inválido."))?
-                    .chars()
-                    .take(110)
-                    .collect::<String>()
-            )),
-            "archived_at" if !v.is_null() => {
-                let s = v.as_str().ok_or_else(|| invalid("Fecha inválida."))?;
-                json!(s.get(..10).ok_or_else(|| invalid("Fecha inválida."))?)
-            }
-            _ => v.clone(),
-        };
-        values.push((key.to_string(), sql_value(key, &v)?));
-    }
-    if table == "tasks" {
-        for key in ["number", "position"] {
-            let n = row
-                .get(key)
-                .and_then(Value::as_i64)
-                .ok_or_else(|| invalid("Número de tarea inválido."))?;
-            if n < 0 || n > 1_000_000_000 || (key == "number" && n == 0) {
-                return Err(invalid("Número de tarea fuera de rango."));
-            }
-            values.push((key.into(), Sql::Integer(n)));
-        }
-        if let Some(external) = row.get("external_id").and_then(Value::as_str) {
-            if external.len() > 2048 || external.contains('\0') {
-                return Err(invalid("Referencia externa inválida."));
-            }
-            values.push(("external_id".into(), Sql::Text(external.to_owned())));
-        }
-        if row.get("status").and_then(Value::as_str) == Some("completed") {
-            let completed = row
-                .get("completed_at")
-                .and_then(Value::as_str)
-                .filter(|s| s.len() <= 64 && s.get(..10).map(valid_date).unwrap_or(false));
-            if let Some(s) = completed {
-                values.push(("completed_at".into(), Sql::Text(s.to_owned())));
-            }
-        }
-    }
-    let cols = values
-        .iter()
-        .map(|(k, _)| k.as_str())
-        .collect::<Vec<_>>()
-        .join(",");
-    let marks = vec!["?"; values.len()].join(",");
-    conn.execute(
-        &format!("INSERT INTO {table}({cols}) VALUES ({marks})"),
-        params_from_iter(values.into_iter().map(|(_, v)| v)),
-    )?;
-    if table == "tasks" {
-        conn.execute(
-            "UPDATE tasks SET completed_at=coalesce(completed_at, strftime('%Y-%m-%dT%H:%M:%fZ','now')) WHERE id=?1 AND status='completed'",
-            [&id],
-        )?;
-    }
-    Ok(id)
-}
-
-pub fn import_workspace(db: &Database, content: &str) -> AppResult<String> {
-    if content.len() > PACKAGE_LIMIT {
-        return Err(invalid("El paquete supera 10 MB."));
-    }
-    let package: Value = serde_json::from_str(content)
-        .map_err(|_| invalid("El archivo no contiene JSON válido."))?;
-    if package["format"] != "devflow-workspace" || !matches!(package["version"].as_i64(), Some(1 | 2)) {
-        return Err(invalid("Formato o versión de paquete desconocido."));
-    }
-    let data = package["data"]
-        .as_object()
-        .ok_or_else(|| invalid("Paquete incompleto."))?;
-    let ws = package_rows(data, "workspaces")?;
-    if ws.len() != 1 {
-        return Err(invalid("El paquete debe contener un único espacio."));
-    }
-    let mut ids = IdMap::new();
-    let mut count = 0;
-    for table in EXCHANGE_TABLES {
-        // Older v1 packages might omit project_columns or task_checklist_items.
-        let list = match data.get(*table).and_then(Value::as_array) {
-            Some(l) => l,
-            None if ["project_columns", "task_checklist_items"].contains(table) => continue,
-            None => return Err(invalid("Paquete incompleto.")),
-        };
-        count += list.len();
-        if count > 20_000 {
-            return Err(invalid("Demasiados registros."));
-        }
-        if *table == "task_labels" {
-            continue;
-        }
-        for row in list {
-            let old = text(package_row(row)?, "id")?;
-            domain::id(old)?;
-            if ids
-                .insert((table.to_string(), old.to_owned()), domain::new_id())
-                .is_some()
-            {
-                return Err(invalid("Identificador duplicado."));
-            }
-        }
-    }
-    let workspace = mapped(&ids, "workspaces", text(package_row(&ws[0])?, "id")?)?;
-    db.with_connection(|c| {
-        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        for table in EXCHANGE_TABLES {
-            if *table == "task_labels" {
-                continue;
-            }
-            let Some(list) = data.get(*table).and_then(Value::as_array) else {
-                continue;
-            };
-            for row in list {
-                insert_copy(&tx, table, package_row(row)?, &ids)?;
-            }
-        }
-        for row in package_rows(data, "documents")? {
-            let row = package_row(row)?;
-            if let Some(parent) = row.get("parent_id").and_then(Value::as_str) {
-                let id = mapped(&ids, "documents", text(row, "id")?)?;
-                let parent = mapped(&ids, "documents", parent)?;
-                tx.execute(
-                    "UPDATE documents SET parent_id=?2 WHERE id=?1",
-                    params![id, parent],
-                )?;
-            }
-        }
-        for row in package_rows(data, "task_labels")? {
-            let row = package_row(row)?;
-            tx.execute(
-                "INSERT INTO task_labels(task_id,label_id,project_id) VALUES (?1,?2,?3)",
-                params![
-                    mapped(&ids, "tasks", text(row, "task_id")?)?,
-                    mapped(&ids, "labels", text(row, "label_id")?)?,
-                    mapped(&ids, "projects", text(row, "project_id")?)?
-                ],
-            )?;
-        }
-        tx.execute(
-            "INSERT INTO project_sequences(project_id,next_number) SELECT p.id,coalesce((SELECT max(t.number)+1 FROM tasks t WHERE t.project_id=p.id),1) FROM projects p WHERE p.workspace_id=?1",
-            [&workspace],
-        )?;
-        tx.execute(
-            "UPDATE workspaces SET archived_at=NULL WHERE id=?1",
-            [&workspace],
-        )?;
-        log(&tx, &workspace, "workspaces", &workspace, "imported")?;
-        tx.commit()?;
-        Ok(workspace)
-    })
-}
-
-pub fn open_data_folder(db: &Database, kind: &str) -> AppResult<()> {
-    let path = match kind {
-        "data" => db
-            .path()
-            .parent()
-            .ok_or_else(|| invalid("Ruta inválida."))?
-            .to_path_buf(),
-        "backups" => backup_dir(db)?,
-        "exports" => exports_dir(db)?,
-        _ => return Err(invalid("Carpeta inválida.")),
-    };
-    #[cfg(target_os = "macos")]
-    let mut cmd = std::process::Command::new("/usr/bin/open");
-    #[cfg(target_os = "windows")]
-    let mut cmd = std::process::Command::new("explorer.exe");
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let mut cmd = std::process::Command::new("xdg-open");
-    cmd.arg(path)
-        .spawn()
-        .map_err(|_| AppError::new("filesystem", "No se pudo abrir la carpeta."))?;
-    Ok(())
 }
 
 pub fn refresh_issue(db: &Database, project: &str, key: &str) -> AppResult<String> {

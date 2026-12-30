@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useCallback, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -47,7 +47,10 @@ import { commitPanelKeys, commitPanelWidth } from './commitPanelPreferences';
 import { workspaceActivity, type ActivityEvent, type ActivityKind, type ActivityPage } from './activity';
 import {
   api,
+  cycleCloseCounts,
+  cycleCloseTargets,
   dateNow,
+  errorText,
   kinds,
   overdue,
   priorities,
@@ -59,6 +62,7 @@ import {
   type Table,
   type TaskStats,
 } from './model';
+import { useDialogFocus } from './focus';
 import {
   AvatarChip,
   KindBadge,
@@ -1624,6 +1628,7 @@ const activityActions: Record<string, [string, string]> = {
   checklist_toggled: ['Checklist actualizado', 'Checklist updated'],
   checklist_updated: ['Elemento actualizado', 'Checklist item updated'],
   commit_linked: ['Commit vinculado', 'Commit linked'], commit_unlinked: ['Commit desvinculado', 'Commit unlinked'],
+  cycle_changed: ['Cambio de ciclo', 'Cycle changed'],
   commit: ['Commit de GitHub', 'GitHub commit'],
 };
 
@@ -1760,6 +1765,7 @@ export function Activity({ limit = 5 }: { limit?: number }) {
 export function Stages({ table }: { table: 'cycles' | 'milestones' }) {
   const c = useProduct();
   const [selected, setSelected] = useState('');
+  const [closing, setClosing] = useState(false);
   const list = c.data[table]
     .filter((r) => r.project_id === c.project?.id)
     .sort((a, b) =>
@@ -1862,9 +1868,17 @@ export function Stages({ table }: { table: 'cycles' | 'milestones' }) {
                 <h2 style={{ margin: 0 }}>{item.name}</h2>
                 <StatusBadge value={text(item, 'status')} />
               </div>
-              <button type="button" className="ghost-btn" onClick={() => setSelected('')}>
-                {c.t('Contraer', 'Collapse')}
-              </button>
+              <div className="actions">
+                {table === 'cycles' && text(item, 'status') !== 'completed' && (
+                  <button type="button" onClick={() => setClosing(true)} disabled={c.busy}>
+                    <CheckCircle2 size={15} />
+                    {c.t('Cerrar ciclo', 'Close cycle')}
+                  </button>
+                )}
+                <button type="button" className="ghost-btn" onClick={() => setSelected('')}>
+                  {c.t('Contraer', 'Collapse')}
+                </button>
+              </div>
             </div>
 
             <div className="toolbar">
@@ -1945,7 +1959,132 @@ export function Stages({ table }: { table: 'cycles' | 'milestones' }) {
           </div>
         )}
       </ProjectRequired>
+      {closing && table === 'cycles' && item && (
+        <CloseCycleDialog cycle={item} close={() => setClosing(false)} />
+      )}
     </section>
+  );
+}
+
+export function CloseCycleDialog({ cycle, close }: { cycle: Row; close: () => void }) {
+  const c = useProduct();
+  const projectCycles = c.data.cycles.filter((row) => row.project_id === cycle.project_id);
+  const targets = cycleCloseTargets(projectCycles, cycle.id);
+  const [target, setTarget] = useState(
+    () => targets.find((row) => text(row, 'start_date') > text(cycle, 'start_date'))?.id ?? '',
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const counts = cycleCloseCounts(c.tasks, cycle.id);
+  const titleId = 'close-cycle-title';
+  const descriptionId = 'close-cycle-description';
+
+  useDialogFocus(
+    true,
+    dialogRef,
+    () => {
+      if (!saving) close();
+    },
+    'select:not(:disabled)',
+  );
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      await api<number>('close_cycle', { id: cycle.id, targetCycleId: target || null });
+      await c.refresh();
+      close();
+    } catch (err) {
+      setError(errorText(err));
+      await c.refresh().catch(() => undefined);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const movingLabel = c.t(
+    `${counts.moving} ${counts.moving === 1 ? 'tarea se trasladará' : 'tareas se trasladarán'}`,
+    `${counts.moving} ${counts.moving === 1 ? 'task will move' : 'tasks will move'}`,
+  );
+  const keptLabel = c.t(
+    `${counts.kept} ${counts.kept === 1 ? 'se conservará' : 'se conservarán'}`,
+    `${counts.kept} ${counts.kept === 1 ? 'will stay' : 'will stay'}`,
+  );
+
+  return (
+    <div
+      className="modal-backdrop"
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !saving) close();
+      }}
+    >
+      <div
+        ref={dialogRef}
+        className="modal small-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descriptionId}
+      >
+        <div className="section-heading">
+          <h2 id={titleId}>{c.t('Cerrar ciclo', 'Close cycle')}</h2>
+          <button
+            type="button"
+            className="icon-button"
+            disabled={saving}
+            onClick={close}
+            aria-label={c.t('Cerrar', 'Close')}
+          >
+            <X size={18} />
+          </button>
+        </div>
+        <form onSubmit={submit}>
+          <p id={descriptionId} className="muted">
+            {c.t(
+              'El ciclo se marcará como completado. Las tareas completadas o canceladas permanecerán en él; las demás se trasladarán al destino elegido.',
+              'The cycle will be marked as completed. Completed or cancelled tasks will stay in it; all others will move to the chosen destination.',
+            )}
+          </p>
+          <p style={{ fontWeight: 600, margin: '8px 0 4px' }}>{cycle.name}</p>
+          <p className="muted" style={{ marginTop: 4 }}>
+            {movingLabel} · {keptLabel}
+          </p>
+          <label>
+            <span>{c.t('Destino de las tareas incompletas', 'Destination for incomplete tasks')}</span>
+            <select
+              data-autofocus
+              value={target}
+              disabled={saving}
+              onChange={(event) => setTarget(event.target.value)}
+            >
+              <option value="">{c.t('Backlog (sin ciclo)', 'Backlog (no cycle)')}</option>
+              {targets.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.name} · {c.word(text(row, 'status'))}
+                </option>
+              ))}
+            </select>
+          </label>
+          {error && (
+            <p role="alert" className="error-banner" aria-live="assertive" aria-atomic="true">
+              {error}
+            </p>
+          )}
+          <div className="actions">
+            <button type="button" onClick={close} disabled={saving}>
+              {c.t('Cancelar', 'Cancel')}
+            </button>
+            <button type="submit" className="primary" disabled={saving || c.busy}>
+              {saving ? c.t('Cerrando…', 'Closing…') : c.t('Cerrar ciclo', 'Close cycle')}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }
 

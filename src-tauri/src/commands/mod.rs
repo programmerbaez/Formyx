@@ -111,6 +111,15 @@ pub fn move_task_to_column(
 }
 
 #[tauri::command]
+pub fn close_cycle(
+    db: tauri::State<'_, Database>,
+    id: String,
+    target_cycle_id: Option<String>,
+) -> AppResult<usize> {
+    product::close_cycle(db.inner(), &id, target_cycle_id)
+}
+
+#[tauri::command]
 pub fn move_task(
     db: tauri::State<'_, Database>,
     id: String,

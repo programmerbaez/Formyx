@@ -22,7 +22,7 @@ const kindFor = (value: string): ActivityKind => legacyTypes.get(value) ?? table
 const matchingDetails = new Map<string, string[]>([
   ['created', ['created']],
   ['updated', ['updated', 'moved', 'priority_changed', 'commit_linked']],
-  ['moved', ['moved', 'completed', 'reopened']],
+  ['moved', ['moved', 'completed', 'reopened', 'cycle_changed']],
   ['automation', ['automation']],
   ['imported', ['created']],
   ['synced', ['updated']],

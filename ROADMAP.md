@@ -14,7 +14,7 @@ Propuesta no garantizada: **1.1.0** para consolidar la Wiki/Architecture local, 
 | Espacios y proyectos | CRUD, archivado, aislamiento, overview | Pruebas Rust incluidas; pendientes |
 | Tareas y Kanban | CRUD, secuencia, drag/drop, orden, filtros | Pruebas Rust incluidas; pendientes |
 | GitHub | REST, GraphQL Projects, caché, importación y actualización explícita | Conexión real pendiente |
-| Sprints y ciclos | Planificación, asignación, progreso, burndown | SQL verificado; integración pendiente |
+| Sprints y ciclos | Planificación, asignación, progreso, burndown, cierre con traslado y validación de solapamiento | Pruebas Rust/Vitest; integración nativa pendiente |
 | Roadmap y versiones | Hitos ordenados, versión prevista, tareas | SQL verificado; integración pendiente |
 | Documentación | Páginas jerárquicas, Markdown por bloques | SQL y sintaxis; ejecución pendiente |
 | Estadísticas | Dashboard, distribución, velocidad | Pruebas Vitest incluidas; pendientes |

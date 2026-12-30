@@ -272,3 +272,34 @@ Comprobaciones ejecutadas:
 - `git diff --check` — correcto.
 
 Límites: los fixtures son sintéticos y no sustituyen la validación con GitHub real; no cubren solicitudes HTTP reales, reintentos con espera, cabeceras de rate limit durante reintentos, GraphQL, repositorios/colaboradores, Wiki ni todas las categorías (`releases`, `milestones`, `runs`). Tampoco se probó en Windows ni en un WebView Tauri nativo; la verificación de peticiones reales y de aceptación end-to-end sigue pendiente.
+
+## Cierre de ciclos y validación de solapamiento
+
+Se añadió el comando Tauri `close_cycle` y la acción «Cerrar ciclo» en la vista de ciclos y sprints. El diálogo permite elegir un ciclo destino del mismo proyecto o el backlog (sin ciclo), muestra el recuento de tareas que se trasladarán y las que se conservarán, y ofrece textos en español e inglés. El cierre:
+
+- Traslada únicamente tareas con estado distinto de `completed` y `cancelled` al ciclo destino o deja su `cycle_id` en `NULL` para el backlog.
+- Conserva las tareas completadas y canceladas en el ciclo original.
+- Marca el ciclo como `completed`, registra en `task_activity` un evento `cycle_changed` por tarea trasladada y añade el cierre del ciclo y los movimientos en `activity_logs`.
+- Rechaza origen ya completado, destino igual al origen, destino de otro proyecto, destino completado, ciclo inexistente o identificadores inválidos antes de aplicar cambios, dentro de una transacción inmediata.
+
+El guardado de ciclos en `save_with_checklist_tx` valida que no exista otro ciclo `active` del mismo proyecto con rango de fechas solapado (extremos inclusive, excluyendo el propio ciclo). La comprobación se aplica tanto al guardado local como a las propuestas MCP que pasan por esa ruta; los ciclos `planned` o `completed` pueden solaparse y no se modificó el esquema ni se añadió migración.
+
+Pruebas añadidas:
+
+- Rust (`src-tauri/tests/product.rs`): `active_cycles_cannot_overlap_within_project`, `close_cycle_moves_unfinished_tasks_to_target_or_backlog_and_logs_activity` y `close_cycle_rejects_invalid_source_and_destinations_atomically`. Cubren alta y edición de ciclos solapados, límites de fecha, aislamiento entre proyectos, estados permitidos, traslado al destino y al backlog, conservación de completadas/canceladas, actividad registrada y rechazo sin mutaciones parciales.
+- Rust (`src-tauri/src/paging.rs`): `activity_page_deduplicates_cycle_close_events` verifica que la actividad paginada conserve el detalle `cycle_changed` y deduplique el registro genérico `moved`.
+- Vitest (`src/features/product/model.test.ts`): orden y filtrado de destinos de cierre y recuento de tareas que se mueven o conservan.
+- Vitest (`src/features/product/CycleClose.test.tsx`): renderizado estático del diálogo en español e inglés, opciones de destino sin ciclos completados, recuentos y visibilidad de la acción solo en ciclos no completados.
+- Vitest (`src/features/product/activity.test.ts`): deduplicación del registro genérico `moved` frente al detalle `cycle_changed`.
+
+Comprobaciones ejecutadas:
+
+- `npm run check` — correcto: TypeScript y ESLint sin errores.
+- `npm run test` — correcto: 51 pruebas Vitest en 13 archivos.
+- `npm run build:web` — correcto: 1853 módulos transformados.
+- `cargo test --locked` (desde `src-tauri`) — correcto: 94 pruebas superadas y 3 ignoradas (77 de biblioteca, 14 de integración de producto y 3 de almacenamiento).
+- `python3 -m unittest discover -s tests -q` — correcto: 55 pruebas.
+- `python3 tests/test_product_schema.py -v` — correcto: 24 pruebas.
+- `git diff --check` — correcto.
+
+Límites: no se ejecutó la aplicación nativa Tauri/WebView ni una prueba manual de recorrido; las pruebas de interfaz son de renderizado estático y no simulan envíos de formulario ni eventos de foco reales. No se probó en Windows. La validación de solapamiento es de aplicación en Rust al guardar y no un trigger SQL, por lo que bases existentes con ciclos activos solapados deberán corregirse antes de volver a guardar esos ciclos. El cierre no se expone como herramienta MCP adicional; se usa el comando Tauri y la interfaz de ciclos.
