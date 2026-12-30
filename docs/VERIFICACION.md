@@ -136,7 +136,7 @@ El análisis de manifiestos, frameworks, rutas, entradas, comandos Tauri y SQL e
 
 ### Incrementalidad y frescura en desarrollo
 
-Las generaciones nuevas guardan SHA-256 por contenido y revisión local determinista; se reutilizan símbolos por ruta y hash si coincide la versión del analizador. El árbol activo se reemplaza en transacción y el texto fuente no se incluye en generaciones nuevas. La frescura local vuelve a recorrer la carpeta seleccionada; GitHub se informa como desconocido porque no se consulta el SHA actual de la rama. Cambiar de carpeta local marca desactualizada. El parser enumera declaraciones/signaturas disponibles para las gramáticas instaladas, no resuelve llamadas/imports dinámicos ni equivale a un compilador. No hay aún reporte explícito de altas/modificaciones/bajas/renombres, límites configurables, navegador de contenido fuente on-demand ni fixture de respuestas GitHub.
+Las generaciones nuevas guardan SHA-256 por contenido y revisión local determinista; se reutilizan símbolos por ruta y hash si coincide la versión del analizador. El árbol activo se reemplaza en transacción y el texto fuente no se incluye en generaciones nuevas. La frescura local vuelve a recorrer la carpeta seleccionada; GitHub se informa como desconocido porque no se consulta el SHA actual de la rama. Cambiar de carpeta local marca desactualizada. El parser enumera declaraciones/signaturas disponibles para las gramáticas instaladas, no resuelve llamadas/imports dinámicos ni equivale a un compilador. No hay aún reporte explícito de altas/modificaciones/bajas/renombres, límites configurables, navegador de contenido fuente on-demand ni fixture de respuestas GitHub para la API de contenidos que usa Wiki (los fixtures REST de sincronización de FORMY 008 no cubren Wiki).
 
 ## Cambios de almacenamiento (pendientes de repetir en esta revisión)
 
@@ -154,7 +154,7 @@ No se ejecutó la app en un WebView nativo. Por ello las rutas visuales, interac
 
 ## Lista de aceptación para el equipo de destino
 
-La implementación incluye estado por proyecto/recurso, ETag por página, paginación hasta 100 páginas por categoría, reintentos limitados con espera cancelable, modos manual/al abrir/periódico, cola global serial y preservación aditiva de caché. Esto describe el código, no una aceptación: falta probar con GitHub real la sincronización incremental, modos automáticos, reintentos, cancelación durante solicitudes y conservación offline ante fallos.
+La implementación incluye estado por proyecto/recurso, ETag por página, paginación con cabecera `Link` (respaldo de 100 elementos) hasta 100 páginas por categoría, reintentos limitados con espera cancelable, modos manual/al abrir/periódico, cola global serial y preservación aditiva de caché. La cobertura sintética de FORMY 008 valida paginación, ETag/304, errores/rate limit y conservación de caché sin red; esto describe el código y los fixtures, no una aceptación: falta probar con GitHub real la sincronización incremental, modos automáticos, reintentos, cancelación durante solicitudes y conservación offline ante fallos.
 
 1. Repetir las comprobaciones anteriores en el equipo destino y ejecutar `cargo fmt --all -- --check` desde `src-tauri`.
 2. Ejecutar `npm run dev` con una base de prueba. Verificar onboarding, preferencias tras reinicio, dos espacios aislados, proyecto activo y acceso a IDs archivados/ajenos, Kanban (arrastre, cancelación Escape, autodesplazamiento y alternativas de teclado), panel de commits (ancho/visibilidad por proyecto), vínculo/desvínculo y cache offline. Revisar selectores de proyecto/espacio, filtros y edición en temas claro/oscuro; probar teclado y menús contextuales cerca de los bordes y con ventanas estrechas. Confirmar que la vista de proyectos conserva cuadrícula/lista y muestra actividad, tareas, lenguaje y estado de sincronización.
@@ -247,3 +247,28 @@ El anillo de foco de 2 px supera 3:1 en todos los fondos medidos (mínimo 6,34:1
 ### Límites
 
 No hubo ejecución en un WebView/Tauri nativo, lector de pantalla, Windows ni otro equipo de destino; no se realizó prueba manual de recorrido completo con teclado. Las pruebas automatizadas cubren la lógica pura de índices de foco y el marcado renderizado estático, pero no existe un entorno DOM/navegador en Vitest para simular eventos de foco reales ni capturar el orden de tabulación. La revisión de contraste cubre los pares de tokens y estados enumerados, no combinaciones arbitrarias de color de proyecto, opacidades ni imágenes. No se auditaron animaciones/reducción de movimiento, zoom del sistema ni todos los flujos de todos los módulos secundarios. Este informe no constituye certificación WCAG.
+
+## FORMY 008: fixtures locales de respuestas GitHub
+
+Se añadieron cuatro fixtures JSON sintéticos en `src-tauri/tests/fixtures/github/`: `issues.json`, `pull-requests.json`, `commits.json` y `branches.json`. Cada archivo describe dos páginas con `status`, `headers.etag`, `headers.link` (`rel="next"` en la primera y `rel="prev"` en la segunda) y `body`; el fixture de issues incluye un elemento con `pull_request` en `/issues` para comprobar que no se cachea como issue. Son respuestas mínimas construidas a mano, no grabaciones de red, y no contienen tokens ni credenciales. No cubren releases, milestones, runs, repositorios/perfil, colaboradores, Projects v2 ni Wiki.
+
+Pruebas añadidas en `src-tauri/src/github.rs`:
+
+- `github_fixtures_parse_paginated_resources_and_keep_cache_on_304`: recorre las dos páginas de cada fixture con los helpers de producción, comprueba que `Link` determine el fin de página, guarda ítems y ETag en `github_sync_state`, valida el commit con `parse_commit_value`, y aplica un 304 verificando que `last_status` pasa a `not_modified`, se conserva el ETag y ninguna fila de `github_cache` cambia.
+- `github_fixture_errors_and_rate_limits_preserve_cached_data`: simula 403 con límite agotado, 429 con `Retry-After` y 500; comprueba los códigos `rate_limit`/`github`, que el estado conserva el ETag previo y `last_synced_at`, y que las filas cacheadas permanecen intactas. También verifica los mapeos 401/403/404.
+- `github_category_limit_stops_items_and_not_modified_pages`: valida el corte en 100 páginas para páginas con más datos y para 304, y que el estado parcial conserve el ETag.
+- Las pruebas no llaman a `reqwest` ni requieren sesión, token o conexión; solo leen los fixtures y usan SQLite temporal.
+
+Para que la paginación sea comprobable sin red, el cliente ahora interpreta `Link` con `rel="next"` y conserva el respaldo anterior de 100 elementos si la cabecera falta; el límite de 100 páginas también se aplica a respuestas 304. Los errores HTTP comparten el mapeo de `response_error`.
+
+Comprobaciones ejecutadas:
+
+- `cargo test --locked --lib github::tests::github_` — correcto: 3 pruebas nuevas.
+- `cargo test --locked` (desde `src-tauri`) — correcto: 88 pruebas superadas y 3 ignoradas en 5 suites.
+- `npm run check` — correcto: TypeScript y ESLint sin errores ni advertencias.
+- `npm run test` — correcto: 45 pruebas Vitest en 12 archivos.
+- `npm run build:web` — correcto: 1853 módulos transformados.
+- `python3 -m unittest discover -s tests -q` — correcto: 55 pruebas.
+- `git diff --check` — correcto.
+
+Límites: los fixtures son sintéticos y no sustituyen la validación con GitHub real; no cubren solicitudes HTTP reales, reintentos con espera, cabeceras de rate limit durante reintentos, GraphQL, repositorios/colaboradores, Wiki ni todas las categorías (`releases`, `milestones`, `runs`). Tampoco se probó en Windows ni en un WebView Tauri nativo; la verificación de peticiones reales y de aceptación end-to-end sigue pendiente.
