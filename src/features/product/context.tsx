@@ -1,10 +1,11 @@
 import { createContext, useContext } from 'react';
-import type { Data, Row, Scalar, Table } from './model';
+import type { Data, Metrics, Row, Scalar, Table } from './model';
 
 export type Editor = { table: Table; row?: Row; defaults?: Record<string, Scalar> };
 
 export interface ProductContext {
   data: Data;
+  metrics?: Metrics | null;
   workspace?: Row;
   project?: Row;
   projects: Row[];

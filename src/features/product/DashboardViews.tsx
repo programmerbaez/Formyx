@@ -15,8 +15,20 @@ export function DashboardV1({ tasks }: { tasks: Row[] }) {
   const navigate = useNavigate();
   const [days, setDays] = useState<number>(90);
   const now = Date.now();
+  const metrics = c.metrics;
+  const dailyCounts = new Map<string, number>();
+  if (metrics) for (const d of metrics.daily) dailyCounts.set(d.day, d.count);
   const series = (end: number) => {
     const out = Array<number>(12).fill(0);
+    if (metrics) {
+      const start = end - days * DAY;
+      for (const [day, count] of dailyCounts) {
+        const at = Date.parse(`${day}T12:00:00Z`);
+        const i = Math.floor((at - start) / ((days * DAY) / 12));
+        if (at <= end && i >= 0) out[Math.min(i, 11)]! += count;
+      }
+      return out;
+    }
     for (const t of tasks) {
       const at = Date.parse(text(t, 'completed_at'));
       const i = Math.floor((at - (end - days * DAY)) / ((days * DAY) / 12));
@@ -30,16 +42,14 @@ export function DashboardV1({ tasks }: { tasks: Row[] }) {
   const before = previous.reduce((a, b) => a + b, 0);
   const max = Math.max(1, ...current, ...previous);
   const path = (v: number[]) => v.map((n, i) => `${i ? 'L' : 'M'}${(i * 1000) / 11},${190 - (n / max) * 175}`).join(' ');
-  const flow = statuses.filter((s) => s !== 'cancelled' && s !== 'completed').map((s) => [s, tasks.filter((t) => t.status === s).length] as const);
+  const flow = statuses.filter((s) => s !== 'cancelled' && s !== 'completed').map((s) => [s, metrics ? metrics.status_counts[s] ?? 0 : tasks.filter((t) => t.status === s).length] as const);
   const top = Math.max(1, ...flow.map(([, n]) => n));
-  const team = c.data.members
-    .map((m) => {
+  const team = metrics
+    ? metrics.assignees.map((a) => ({ id: a.member_id, name: text(c.data.members.find((m) => m.id === a.member_id) ?? { id: a.member_id }, 'name') || a.member_id, total: a.total, done: a.done })).sort((a, b) => b.done - a.done).slice(0, 5)
+    : c.data.members.map((m) => {
       const mine = tasks.filter((t) => t.assignee_id === m.id && t.status !== 'cancelled');
       return { id: String(m.id), name: text(m, 'name'), total: mine.length, done: mine.filter((t) => t.status === 'completed').length };
-    })
-    .filter((m) => m.total)
-    .sort((a, b) => b.done - a.done)
-    .slice(0, 5);
+    }).filter((m) => m.total).sort((a, b) => b.done - a.done).slice(0, 5);
   const most = Math.max(1, ...team.map((m) => m.total));
 
   return (
@@ -61,7 +71,7 @@ export function DashboardV1({ tasks }: { tasks: Row[] }) {
       </section>
       <section className="dash-card dash-info">
         <button type="button" className="ghost-btn" onClick={() => navigate('/boards')}>{c.t('Flujo de trabajo', 'Pipeline')} ›</button>
-        <p><strong>{tasks.filter(open).length}</strong> {c.t('tareas abiertas', 'open tasks')}, {tasks.filter(overdue).length} {c.t('vencidas', 'overdue')}</p>
+        <p><strong>{metrics ? metrics.summary.open : tasks.filter(open).length}</strong> {c.t('tareas abiertas', 'open tasks')}, {metrics ? metrics.summary.overdue : tasks.filter(overdue).length} {c.t('vencidas', 'overdue')}</p>
         {flow.map(([s, n]) => (
           <div key={s} className="dash-bar">
             <span>{c.word(s)}</span><b>{n}</b>
@@ -94,13 +104,14 @@ export function DashboardV2Summary({ tasks }: { tasks: Row[] }) {
   const today = dateNow();
   const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
   const week = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
-  const due = (d: string) => tasks.filter((t) => open(t) && text(t, 'due_date').slice(0, 10) === d);
+  const metrics = c.metrics;
+  const due = (d: string) => metrics ? metrics.week_tasks.filter((t) => open(t) && text(t, 'due_date').slice(0, 10) === d) : tasks.filter((t) => open(t) && text(t, 'due_date').slice(0, 10) === d);
   const valid = tasks.filter((t) => t.status !== 'cancelled');
-  const percent = completionPercent(valid.filter((t) => t.status === 'completed').length, valid.length);
+  const percent = metrics ? metrics.summary.percent : completionPercent(valid.filter((t) => t.status === 'completed').length, valid.length);
   const stats = [
     [c.projects.filter((p) => p.status === 'active' && !p.archived_at).length, c.t('proyectos activos', 'active projects'), '/projects'],
     [week.reduce((s, d) => s + due(d).length, 0), c.t('vencen esta semana', 'due this week'), '/inbox'],
-    [tasks.filter(overdue).length, c.t('vencidas', 'overdue'), '/inbox'],
+    [metrics ? metrics.summary.overdue : tasks.filter(overdue).length, c.t('vencidas', 'overdue'), '/inbox'],
     [c.data.cycles.filter((x) => x.status === 'active' && c.projects.some((p) => p.id === x.project_id)).length, c.t('ciclos activos', 'active cycles'), '/cycles'],
   ] as const;
 
@@ -124,12 +135,13 @@ export function DashboardV2({ tasks }: { tasks: Row[] }) {
   const [day, setDay] = useState(today);
   const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
   const week = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
-  const due = (d: string) => tasks.filter((t) => open(t) && text(t, 'due_date').slice(0, 10) === d);
+  const metrics = c.metrics;
+  const due = (d: string) => (metrics ? metrics.week_tasks : tasks).filter((t) => open(t) && text(t, 'due_date').slice(0, 10) === d);
   const valid = tasks.filter((t) => t.status !== 'cancelled');
-  const slices = c.projects
-    .filter((p) => !p.archived_at)
-    .map((p) => ({ id: String(p.id), name: text(p, 'name'), color: text(p, 'color') || 'var(--accent)', n: valid.filter((t) => t.project_id === p.id).length }))
-    .filter((s) => s.n);
+  const validCount = metrics ? metrics.summary.non_cancelled : valid.length;
+  const slices = metrics
+    ? metrics.projects.filter((p) => !p.archived).map((p) => ({ id: p.project_id, name: p.name, color: text(c.projects.find((x) => x.id === p.project_id) ?? { id: p.project_id }, 'color') || 'var(--accent)', n: p.non_cancelled })).filter((s) => s.n)
+    : c.projects.filter((p) => !p.archived_at).map((p) => ({ id: String(p.id), name: text(p, 'name'), color: text(p, 'color') || 'var(--accent)', n: valid.filter((t) => t.project_id === p.id).length })).filter((s) => s.n);
   let offset = 0;
 
   return (
@@ -156,12 +168,12 @@ export function DashboardV2({ tasks }: { tasks: Row[] }) {
           <svg viewBox="0 0 120 120" aria-hidden="true">
             <circle cx="60" cy="60" r="48" fill="none" stroke="var(--panel-subtle)" strokeWidth="16" />
             {slices.map((s) => {
-              const size = (s.n / valid.length) * 100;
+              const size = (s.n / Math.max(1, validCount)) * 100;
               const start = offset;
               offset += size;
               return <circle key={s.id} cx="60" cy="60" r="48" fill="none" stroke={s.color} strokeWidth="16" pathLength="100" strokeDasharray={`${size} 100`} strokeDashoffset={-start} transform="rotate(-90 60 60)" />;
             })}
-            <text x="60" y="67" textAnchor="middle" fill="currentColor" fontSize="22" fontWeight="700">{valid.length}</text>
+            <text x="60" y="67" textAnchor="middle" fill="currentColor" fontSize="22" fontWeight="700">{validCount}</text>
           </svg>
           <ul>
             {slices.map((s) => <li key={s.id}><span className="color-dot" style={{ background: s.color }} />{s.name} <b>{s.n}</b></li>)}

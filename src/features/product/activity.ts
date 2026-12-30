@@ -102,3 +102,5 @@ export function workspaceActivity(data: Data, workspaceId: string | undefined): 
   }
   return result;
 }
+
+export type ActivityPage = { events: ActivityEvent[]; total: number; limit: number; offset: number; next_offset: number; has_more: boolean };

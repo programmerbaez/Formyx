@@ -44,7 +44,7 @@ import { useProduct } from './context';
 import { TaskViewer } from './TaskViewer';
 import { DashboardV1, DashboardV2, DashboardV2Summary } from './DashboardViews';
 import { commitPanelKeys, commitPanelWidth } from './commitPanelPreferences';
-import { workspaceActivity, type ActivityEvent, type ActivityKind } from './activity';
+import { workspaceActivity, type ActivityEvent, type ActivityKind, type ActivityPage } from './activity';
 import {
   api,
   dateNow,
@@ -57,6 +57,7 @@ import {
   text,
   type Row,
   type Table,
+  type TaskStats,
 } from './model';
 import {
   AvatarChip,
@@ -131,10 +132,10 @@ export function Title({
   );
 }
 
-export function Progress({ rows, columns }: { rows: Row[]; columns?: Row[] }) {
+export function Progress({ rows, columns, stats }: { rows: Row[]; columns?: Row[]; stats?: TaskStats }) {
   const c = useProduct();
   const semantic = columns ? projectProgress(rows, columns) : undefined;
-  const p = semantic ? { ...semantic, total: semantic.nonCancelled } : progress(rows);
+  const p = stats ? { done: stats.done, total: stats.non_cancelled, percent: stats.percent } : semantic ? { ...semantic, total: semantic.nonCancelled } : progress(rows);
   if (!p.total) return <div className="progress-group"><small className="muted">{c.t('Sin tareas para calcular', 'No tasks to measure')}</small></div>;
   return (
     <div className="progress-group">
@@ -250,7 +251,7 @@ export function Dashboard() {
     .sort((a, b) => text(b, 'updated_at').localeCompare(text(a, 'updated_at')))
     .slice(0, 6);
 
-  const upcomingDeadlines = all
+  const upcomingDeadlines = c.metrics?.deadlines ?? all
     .filter((t) => t.due_date && !['completed', 'cancelled'].includes(text(t, 'status')))
     .sort((a, b) => text(a, 'due_date').localeCompare(text(b, 'due_date')))
     .slice(0, 7);
@@ -350,7 +351,7 @@ export function Dashboard() {
                       </span>
                     )}
                   </div>
-                  <Progress rows={all.filter((t) => t.project_id === p.id)} columns={c.data.project_columns.filter((column) => column.project_id === p.id && !column.archived_at)} />
+                  <Progress rows={all.filter((t) => t.project_id === p.id)} columns={c.data.project_columns.filter((column) => column.project_id === p.id && !column.archived_at)} stats={c.metrics?.projects.find((m) => m.project_id === p.id)} />
                 </button>
               ))}
             </div>
@@ -407,15 +408,16 @@ export function Projects() {
     .sort((a, b) => {
       if (sort === 'name') return text(a, 'name').localeCompare(text(b, 'name'));
       if (sort === 'progress') {
-        const pa = projectProgress(
-          c.data.tasks.filter((t) => t.project_id === a.id),
-          c.data.project_columns.filter((column) => column.project_id === a.id && !column.archived_at),
-        ).percent ?? -1;
-        const pb = projectProgress(
-          c.data.tasks.filter((t) => t.project_id === b.id),
-          c.data.project_columns.filter((column) => column.project_id === b.id && !column.archived_at),
-        ).percent ?? -1;
-        return pb - pa;
+        const metric = (id: Row['id']) => c.metrics?.projects.find((m) => m.project_id === id);
+        const progressOf = (project: Row) =>
+          metric(project.id)?.percent ??
+          (c.metrics
+            ? -1
+            : projectProgress(
+                c.data.tasks.filter((t) => t.project_id === project.id),
+                c.data.project_columns.filter((column) => column.project_id === project.id && !column.archived_at),
+              ).percent ?? -1);
+        return (progressOf(b) ?? -1) - (progressOf(a) ?? -1);
       }
       return text(b, 'updated_at').localeCompare(text(a, 'updated_at'));
     });
@@ -485,6 +487,7 @@ export function Projects() {
             .sort()
             .slice(-1)[0];
           const projectTasks = c.data.tasks.filter((t) => t.project_id === p.id);
+          const metricProject = c.metrics?.projects.find((m) => m.project_id === p.id);
           const updatedAt = text(p, 'updated_at');
           return (
             <article className={`module project-card ${isCurrent ? 'project-card-selectable selected' : ''}`} key={p.id}>
@@ -520,10 +523,12 @@ export function Projects() {
               </div>
 
               {(() => {
-                const stats = projectProgress(
-                  projectTasks,
-                  c.data.project_columns.filter((column) => column.project_id === p.id && !column.archived_at),
-                );
+                const stats = metricProject
+                  ? { ...metricProject, nonCancelled: metricProject.non_cancelled }
+                  : projectProgress(
+                      projectTasks,
+                      c.data.project_columns.filter((column) => column.project_id === p.id && !column.archived_at),
+                    );
                 return (
                   <div className="progress-wrap">
                     <div className="spread">
@@ -540,7 +545,7 @@ export function Projects() {
                       {stats.pending} {c.t('pendientes', 'pending')} · {stats.active} {c.t('activas', 'active')} · {stats.done} {c.t('completadas', 'completed')} · {stats.cancelled} {c.t('canceladas', 'cancelled')}
                     </small>
                     <small className="muted project-meta" title={updatedAt}>
-                      {c.t('Actividad', 'Activity')}: {updatedAt.slice(0, 10) || '—'} · {projectTasks.length} {c.t('tareas', 'tasks')}
+                      {c.t('Actividad', 'Activity')}: {updatedAt.slice(0, 10) || '—'} · {metricProject?.total ?? projectTasks.length} {c.t('tareas', 'tasks')}
                     </small>
                     <small className="muted project-meta" title={syncRows.map((row) => text(row, 'last_error')).filter(Boolean).join('\n')}>
                       {syncStatus === 'syncing' ? c.t('Sincronizando', 'Syncing')
@@ -923,7 +928,7 @@ export function Tasks({ board = false }: { board?: boolean }) {
     setShowArchived(false);
   };
 
-  const rows = useMemo(() => {
+  const localRows = useMemo(() => {
     const filtered = c.tasks.filter(
       (t) =>
         (showArchived || !t.archived_at) &&
@@ -967,6 +972,90 @@ export function Tasks({ board = false }: { board?: boolean }) {
     status,
   ]);
 
+  const [pageRows, setPageRows] = useState<Row[] | null>(null);
+  const [pageTotal, setPageTotal] = useState<number | null>(null);
+  const [pageHasMore, setPageHasMore] = useState(false);
+  const [pageLoading, setPageLoading] = useState(false);
+  const [pageError, setPageError] = useState('');
+  const pageParams = useMemo(
+    () => ({
+      projectId,
+      q,
+      status,
+      priority,
+      kind,
+      cycleId: cycle,
+      labelId: label,
+      assigneeId: assigned,
+      includeArchived: showArchived,
+      sort,
+    }),
+    [assigned, cycle, kind, label, priority, projectId, q, showArchived, sort, status],
+  );
+
+  useEffect(() => {
+    if (!projectId) return;
+    let active = true;
+    setPageLoading(true);
+    setPageError('');
+    setPageRows(null);
+    setPageTotal(null);
+    setPageHasMore(false);
+    void api<{ items: Row[]; total: number; has_more: boolean }>('tasks_page_cmd', {
+      ...pageParams,
+      limit: 50,
+      offset: 0,
+    })
+      .then((page) => {
+        if (!active) return;
+        setPageRows(page.items);
+        setPageTotal(page.total);
+        setPageHasMore(page.has_more);
+      })
+      .catch((e) => {
+        if (!active) return;
+        setPageRows(null);
+        setPageTotal(null);
+        setPageError(typeof e === 'object' && e !== null && 'message' in e ? String(e.message) : String(e));
+      })
+      .finally(() => {
+        if (active) setPageLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [c.data.tasks, pageParams, projectId]);
+
+  async function loadMoreTasks() {
+    if (pageLoading || !pageHasMore) return;
+    setPageLoading(true);
+    setPageError('');
+    try {
+      const page = await api<{ items: Row[]; total: number; has_more: boolean }>('tasks_page_cmd', {
+        ...pageParams,
+        limit: 50,
+        offset: pageRows?.length ?? 0,
+      });
+      setPageRows((current) => {
+        const merged = [...(current ?? [])];
+        const seen = new Set(merged.map((t) => t.id));
+        for (const row of page.items) {
+          if (!seen.has(row.id)) merged.push(row);
+        }
+        return merged;
+      });
+      setPageTotal(page.total);
+      setPageHasMore(page.has_more);
+    } catch (e) {
+      setPageError(typeof e === 'object' && e !== null && 'message' in e ? String(e.message) : String(e));
+    } finally {
+      setPageLoading(false);
+    }
+  }
+
+  const rows = pageRows ?? localRows;
+  const totalCount = pageTotal ?? localRows.length;
+
   function move(id: string, s: string, before: string | null = null) {
     if (id && id !== before) {
       void c.run(() => api('move_task', { id, status: s, before }));
@@ -1005,7 +1094,7 @@ export function Tasks({ board = false }: { board?: boolean }) {
 
   const [viewing, setViewing] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
-  const viewed = c.tasks.find((t) => t.id === viewing);
+  const viewed = rows.find((t) => t.id === viewing) ?? c.tasks.find((t) => t.id === viewing);
   const closeViewer = useCallback(() => setViewing(null), []);
 
   useEffect(() => {
@@ -1072,7 +1161,7 @@ export function Tasks({ board = false }: { board?: boolean }) {
         title={board ? c.t('Tablero Kanban', 'Kanban board') : c.t('Tareas e incidencias', 'Tasks and issues')}
         description={
           c.project
-            ? `${text(c.project, 'name')} · ${rows.length} ${c.t('elementos visibles', 'visible items')}`
+            ? `${text(c.project, 'name')} · ${rows.length} / ${totalCount} ${c.t('elementos visibles', 'visible items')}`
             : undefined
         }
         extra={
@@ -1480,6 +1569,15 @@ export function Tasks({ board = false }: { board?: boolean }) {
             }
           />
         )}
+        {pageError && <p role="alert" className="error-banner">{pageError}</p>}
+        {pageHasMore && (
+          <div className="toolbar">
+            <button type="button" disabled={pageLoading} onClick={() => void loadMoreTasks()}>
+              {pageLoading ? c.t('Cargando…', 'Loading…') : c.t('Cargar más tareas', 'Load more tasks')}
+            </button>
+            <span className="muted">{rows.length} / {totalCount}</span>
+          </div>
+        )}
       </ProjectRequired>
       {viewed && (
         <TaskViewer task={viewed} close={closeViewer} edit={() => { closeViewer(); c.edit({ table: 'tasks', row: viewed }); }} />
@@ -1526,10 +1624,39 @@ export function Activity({ limit = 5 }: { limit?: number }) {
   const c = useProduct();
   const navigate = useNavigate();
   const [filter, setFilter] = useState<'all' | 'local' | 'github'>('all');
-  const events = useMemo(() => workspaceActivity(c.data, c.workspace?.id), [c.data, c.workspace?.id]);
-  const filtered = events.filter((event) => filter === 'all' || event.source === filter);
+  const [server, setServer] = useState<ActivityPage | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const fallback = useMemo(() => workspaceActivity(c.data, c.workspace?.id), [c.data, c.workspace?.id]);
+  const filtered = (server?.events ?? fallback).filter((event) => filter === 'all' || event.source === filter);
+  const total = server?.total ?? filtered.length;
   const [expanded, setExpanded] = useState(false);
   const rows = expanded ? filtered : filtered.slice(0, limit);
+
+  useEffect(() => {
+    if (!c.workspace?.id) { setServer(null); return; }
+    let active = true;
+    setLoadError('');
+    api<ActivityPage>('activity_page_cmd', { workspaceId: c.workspace.id, source: filter, limit: 20, offset: 0 })
+      .then((page) => { if (active) setServer(page); })
+      .catch((e) => { if (active) { setServer(null); setLoadError(typeof e === 'object' && e !== null && 'message' in e ? String(e.message) : String(e)); } });
+    return () => { active = false; };
+  }, [c.workspace?.id, filter, c.data.tasks, c.data.task_activity, c.data.activity_logs, c.data.github_commits, c.data.projects]);
+
+  async function loadMoreActivity() {
+    if (!c.workspace?.id || loadingMore || !server?.has_more) return;
+    setLoadingMore(true);
+    setLoadError('');
+    try {
+      const page = await api<ActivityPage>('activity_page_cmd', { workspaceId: c.workspace.id, source: filter, limit: 20, offset: server.next_offset });
+      setServer((current) => {
+        const seen = new Set(current?.events.map((event) => event.id) ?? []);
+        return { ...page, events: [...(current?.events ?? []), ...page.events.filter((event) => !seen.has(event.id))] };
+      });
+    } catch (e) {
+      setLoadError(typeof e === 'object' && e !== null && 'message' in e ? String(e.message) : String(e));
+    } finally { setLoadingMore(false); }
+  }
   const locale = c.language === 'es' ? 'es' : 'en';
   const dayFormat = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' });
   const timeFormat = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' });
@@ -1597,9 +1724,15 @@ export function Activity({ limit = 5 }: { limit?: number }) {
           })}
         </ol>
       ) : <p className="home-empty-state"><Clock size={16} aria-hidden="true" />{c.t('Sin actividad en esta vista.', 'No activity in this view.')}</p>}
-      {filtered.length > limit && (
+      {loadError && <p role="alert" className="error-banner">{loadError}</p>}
+      {total > limit && (
         <button type="button" className="activity-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          {expanded ? c.t('Ver menos', 'Show less') : c.t(`Ver más (${filtered.length})`, `Show more (${filtered.length})`)}
+          {expanded ? c.t('Ver menos', 'Show less') : c.t(`Ver más (${total})`, `Show more (${total})`)}
+        </button>
+      )}
+      {expanded && server?.has_more && (
+        <button type="button" className="activity-more" disabled={loadingMore} onClick={() => void loadMoreActivity()}>
+          {loadingMore ? c.t('Cargando…', 'Loading…') : c.t('Cargar más actividad', 'Load more activity')}
         </button>
       )}
     </div>
@@ -1675,7 +1808,11 @@ export function Stages({ table }: { table: 'cycles' | 'milestones' }) {
                     </>
                   )}
                 </div>
-                <Progress rows={c.tasks.filter((t) => t[field] === r.id)} columns={c.data.project_columns.filter((column) => column.project_id === r.project_id)} />
+                <Progress
+                  rows={c.tasks.filter((t) => t[field] === r.id)}
+                  columns={c.data.project_columns.filter((column) => column.project_id === r.project_id)}
+                  stats={c.metrics?.[table].find((metric) => metric.id === r.id)}
+                />
                 <div className="section-space">
                   <button
                     type="button"
@@ -2032,6 +2169,14 @@ export function Analytics() {
     start.setDate(start.getDate() - 6);
     const a = start.toISOString().slice(0, 10);
     const b = end.toISOString().slice(0, 10);
+    if (c.metrics) {
+      const days = c.metrics.daily.filter((d) => d.day >= a && d.day <= b);
+      return {
+        label: a,
+        count: days.reduce((s, d) => s + d.count, 0),
+        points: days.reduce((s, d) => s + d.points, 0),
+      };
+    }
     const completed = all.filter(
       (t) => t.completed_at && text(t, 'completed_at').slice(0, 10) >= a && text(t, 'completed_at').slice(0, 10) <= b,
     );
@@ -2045,7 +2190,15 @@ export function Analytics() {
   const max = Math.max(1, ...weeks.map((w) => w.points));
   const totalPoints = weeks.reduce((s, w) => s + w.points, 0);
   const avgPoints = (totalPoints / 8).toFixed(1);
-  const overallProgress = progress(all);
+  const overallProgress = c.metrics
+    ? { total: c.metrics.summary.non_cancelled, done: c.metrics.summary.done, percent: c.metrics.summary.percent }
+    : progress(all);
+  const statusTotal = c.metrics
+    ? Object.values(c.metrics.status_counts).reduce((s, n) => s + n, 0)
+    : c.data.tasks.filter((t) => list.some((p) => p.id === t.project_id) && !t.archived_at).length;
+  const priorityTotal = c.metrics
+    ? Object.values(c.metrics.priority_counts).reduce((s, n) => s + n, 0)
+    : all.length;
 
   return (
     <section className="dashboard">
@@ -2116,7 +2269,11 @@ export function Analytics() {
               </strong>
               <StatusBadge value={text(p, 'status')} />
             </div>
-            <Progress rows={all.filter((t) => t.project_id === p.id)} columns={c.data.project_columns.filter((column) => column.project_id === p.id)} />
+            <Progress
+              rows={all.filter((t) => t.project_id === p.id)}
+              columns={c.data.project_columns.filter((column) => column.project_id === p.id)}
+              stats={c.metrics?.projects.find((m) => m.project_id === p.id)}
+            />
           </div>
         ))}
         {!list.length && <p className="muted">{c.t('No hay proyectos activos.', 'No active projects.')}</p>}
@@ -2126,10 +2283,12 @@ export function Analytics() {
         <div className="module">
           <h2>{c.t('Distribución de estados', 'Status distribution')}</h2>
           {statuses.map((s) => {
-            const count = c.data.tasks.filter(
-              (t) => list.some((p) => p.id === t.project_id) && !t.archived_at && t.status === s,
-            ).length;
-            const totalTasks = Math.max(1, c.data.tasks.filter((t) => list.some((p) => p.id === t.project_id) && !t.archived_at).length);
+            const count = c.metrics
+              ? (c.metrics.status_counts[s] ?? 0)
+              : c.data.tasks.filter(
+                  (t) => list.some((p) => p.id === t.project_id) && !t.archived_at && t.status === s,
+                ).length;
+            const totalTasks = Math.max(1, statusTotal);
             return (
               <div key={s} style={{ marginTop: 10 }}>
                 <div className="spread" style={{ marginBottom: 4 }}>
@@ -2152,8 +2311,8 @@ export function Analytics() {
         <div className="module">
           <h2>{c.t('Distribución por prioridad', 'Priority distribution')}</h2>
           {priorities.map((pr) => {
-            const count = all.filter((t) => t.priority === pr).length;
-            const totalTasks = Math.max(1, all.length);
+            const count = c.metrics ? (c.metrics.priority_counts[pr] ?? 0) : all.filter((t) => t.priority === pr).length;
+            const totalTasks = Math.max(1, priorityTotal);
             return (
               <div key={pr} style={{ marginTop: 10 }}>
                 <div className="spread" style={{ marginBottom: 4 }}>
@@ -2346,6 +2505,7 @@ export function ProjectOverview() {
   const active = c.data.cycles.filter((r) => r.project_id === p?.id && r.status === 'active');
   const milestones = c.data.milestones.filter((r) => r.project_id === p?.id && r.status !== 'completed');
   const docsCount = c.data.documents.filter((d) => d.project_id === p?.id).length;
+  const metricProject = c.metrics?.projects.find((metric) => metric.project_id === p?.id);
 
   return (
     <section className="dashboard">
@@ -2384,7 +2544,7 @@ export function ProjectOverview() {
                 </div>
               </div>
 
-              <Progress rows={c.tasks} columns={c.data.project_columns.filter((column) => column.project_id === p.id)} />
+              <Progress rows={c.tasks} columns={c.data.project_columns.filter((column) => column.project_id === p.id)} stats={metricProject} />
 
               {p.repository_url && (
                 <button
@@ -2400,7 +2560,7 @@ export function ProjectOverview() {
 
             <div className="toolbar" style={{ marginTop: 14 }}>
               {[
-                ['/tasks', `${c.t('Tareas', 'Tasks')} (${c.tasks.filter((t) => !t.archived_at).length})`],
+                ['/tasks', `${c.t('Tareas', 'Tasks')} (${metricProject?.total ?? c.tasks.filter((t) => !t.archived_at).length})`],
                 ['/boards', c.t('Tablero Kanban', 'Kanban board')],
                 ['/cycles', `${c.t('Ciclos', 'Cycles')} (${c.data.cycles.filter((r) => r.project_id === p.id).length})`],
                 ['/roadmap', `${c.t('Roadmap', 'Roadmap')} (${c.data.milestones.filter((r) => r.project_id === p.id).length})`],
@@ -2425,7 +2585,7 @@ export function ProjectOverview() {
                         {r.start_date} — {r.end_date}
                       </small>
                     </div>
-                    <Progress rows={c.tasks.filter((t) => t.cycle_id === r.id)} columns={c.data.project_columns.filter((column) => column.project_id === p.id)} />
+                    <Progress rows={c.tasks.filter((t) => t.cycle_id === r.id)} columns={c.data.project_columns.filter((column) => column.project_id === p.id)} stats={c.metrics?.cycles.find((metric) => metric.id === r.id)} />
                   </div>
                 ))}
                 {!active.length && <p className="muted">{c.t('Sin ciclos activos.', 'No active cycles.')}</p>}
@@ -2464,7 +2624,7 @@ export function ProjectOverview() {
                     <StatusBadge value={text(r, 'status')} />
                   </div>
                 ))}
-              {!c.tasks.length && <p className="muted">{c.t('Sin tareas todavía.', 'No tasks yet.')}</p>}
+              {!(metricProject?.total ?? c.tasks.length) && <p className="muted">{c.t('Sin tareas todavía.', 'No tasks yet.')}</p>}
             </div>
           </>
         )}

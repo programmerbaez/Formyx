@@ -25,6 +25,7 @@ import {
   text,
   translate,
   type Data,
+  type Metrics,
   type Row,
   type Table,
 } from '../features/product/model';
@@ -68,6 +69,7 @@ function accentTokens(hex: string) {
 
 export function App() {
   const [data, setData] = useState<Data>(emptyData);
+  const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [initialError, setInitialError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -155,6 +157,23 @@ export function App() {
   const refresh = useCallback(async () => {
     const result = await api<Data>('snapshot');
     setData(result);
+    const activeWorkspace =
+      result.workspaces.find((w) => w.id === result.settings.workspace && !w.archived_at) ??
+      result.workspaces.find((w) => !w.archived_at);
+    const today = dateNow();
+    const monday = new Date(
+      Date.parse(`${today}T00:00:00Z`) -
+        ((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7) * 86400000,
+    ).toISOString().slice(0, 10);
+    const sunday = new Date(Date.parse(`${monday}T00:00:00Z`) + 6 * 86400000).toISOString().slice(0, 10);
+    setMetrics(activeWorkspace
+      ? await api<Metrics>('metrics_cmd', {
+          workspaceId: activeWorkspace.id,
+          today,
+          weekStart: monday,
+          weekEnd: sunday,
+        }).catch(() => null)
+      : null);
   }, []);
 
   const syncAllInBackground = useCallback(async () => {
@@ -425,6 +444,7 @@ export function App() {
 
   const context: ProductContext = {
     data,
+    metrics,
     workspace,
     project,
     projects,

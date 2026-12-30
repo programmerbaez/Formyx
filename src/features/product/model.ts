@@ -15,6 +15,37 @@ export type Table =
   | 'labels'
   | 'rules';
 
+export type TaskStats = {
+  total: number;
+  non_cancelled: number;
+  pending: number;
+  active: number;
+  done: number;
+  cancelled: number;
+  open: number;
+  overdue: number;
+  percent: number | null;
+};
+
+export type ProjectMetrics = TaskStats & { project_id: string; name: string; prefix: string; archived: boolean };
+export type GroupMetrics = TaskStats & { id: string; project_id: string };
+export type Metrics = {
+  today: string;
+  week_start: string;
+  week_end: string;
+  projects: ProjectMetrics[];
+  summary: TaskStats;
+  status_counts: Record<string, number>;
+  priority_counts: Record<string, number>;
+  assignees: { member_id: string; total: number; done: number }[];
+  daily: { day: string; count: number; points: number }[];
+  deadlines: Row[];
+  week_tasks: Row[];
+  cycles: GroupMetrics[];
+  milestones: GroupMetrics[];
+};
+export type TaskPage = { items: Row[]; total: number; limit: number; offset: number; has_more: boolean };
+
 export type Data = Record<
   | Table
   | 'activity_logs'
