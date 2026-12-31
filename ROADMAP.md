@@ -20,7 +20,7 @@ Propuesta no garantizada: **1.1.0** para consolidar la Wiki/Architecture local, 
 | Estadísticas | Dashboard, distribución, velocidad | Pruebas Vitest incluidas; pendientes |
 | Automatizaciones | Cambio de estado → prioridad | Pruebas Rust incluidas; pendientes |
 | Colaboración opcional | Miembros locales, intercambio de copias | Pruebas Rust incluidas; pendientes |
-| Distribución | Scripts DMG, NSIS, cargo-xwin y workflow de release con SHA-256 | Workflow preparado; ejecución, compilación Linux/Windows/ARM64 y firma pendientes |
+| Distribución | Scripts DMG, NSIS, cargo-xwin y workflow de release con SHA-256 | Workflow y release `v1.1.0` ejecutados en GitHub; sumas verificadas; firma e instalación en destino pendientes |
 
 ## Antes de publicar
 

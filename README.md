@@ -108,7 +108,7 @@ Los paquetes no están firmados/notarizados en esta entrega. Para una distribuci
 
 ### Releases automáticos con GitHub Actions
 
-El workflow `.github/workflows/release.yml` se activa al publicar una etiqueta `v*` (la versión de trabajo es `v1.1.0`) o manualmente con `workflow_dispatch`. Valida que la etiqueta coincida con `package.json`, `src-tauri/Cargo.toml` y `src-tauri/tauri.conf.json`; compila macOS 12+ Intel y Apple Silicon (`.dmg`), Windows x64 (NSIS `.exe`) y Ubuntu 22.04+ x64 (`.deb` y `.AppImage`); genera `SHA256SUMS.txt` y `<archivo>.sha256` con `scripts/collect-release.mjs`; verifica las sumas y publica la release con esos archivos. El workflow aún no se ha ejecutado y la etiqueta `v1.1.0` no se ha publicado; la compilación Linux, Windows y macOS ARM64 debe validarse en esas plataformas, y los artefactos no están firmados/notarizados.
+El workflow `.github/workflows/release.yml` se activa al publicar una etiqueta `v*` (la versión de trabajo es `v1.1.0`) o manualmente con `workflow_dispatch`. Valida que la etiqueta coincida con `package.json`, `src-tauri/Cargo.toml` y `src-tauri/tauri.conf.json`; compila macOS 12+ Intel (`macos-15-intel`) y Apple Silicon (`macos-15`, `.dmg`), Windows x64 (NSIS `.exe`) y Ubuntu 22.04+ x64 (`.deb` y `.AppImage`); genera `SHA256SUMS.txt` y `<archivo>.sha256` con `scripts/collect-release.mjs`; verifica las sumas y publica la release con esos archivos. La etiqueta y la release `v1.1.0` se publicaron con los cinco artefactos y sus sumas verificadas; los artefactos no están firmados/notarizados y la instalación en Windows, Linux y macOS ARM64 no se probó en este equipo.
 
 ## GitHub
 
