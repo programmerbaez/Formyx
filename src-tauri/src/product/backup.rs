@@ -96,6 +96,7 @@ pub fn open_data_folder(db: &Database, kind: &str) -> AppResult<()> {
             .to_path_buf(),
         "backups" => backup_dir(db)?,
         "exports" => exports_dir(db)?,
+        "updates" => crate::updates::updates_dir(db)?,
         _ => return Err(invalid("Carpeta inválida.")),
     };
     #[cfg(target_os = "macos")]

@@ -1222,7 +1222,7 @@ function Onboarding() {
         </form>
 
         <div className="spread">
-          <small className="muted">Formyx 1.0.0 · MIT</small>
+          <small className="muted">Formyx 1.1.0 · MIT</small>
           <small className="muted">{t('100% local en SQLite', '100% local SQLite')}</small>
         </div>
       </div>

@@ -1,4 +1,4 @@
-# Formyx 1.0.0 — candidata de código fuente
+# Formyx 1.1.0 — candidata de código fuente
 
 <img src="src-tauri/icons/icon.png" width="144" alt="Logo de Formyx: hormiga en grabado sobre violeta" />
 
@@ -27,6 +27,7 @@ Para conservar la instalación lógica y los datos existentes, se mantienen el i
 - Planificación de ciclos y sprints, hitos y versiones, asignación de tareas existentes y nuevas, cierre de ciclos con traslado de tareas incompletas al siguiente ciclo o al backlog y validación de ciclos activos sin solapamiento por proyecto.
 - Documentos jerárquicos con editor Markdown, bloques reordenables, tablas, listas de verificación y vista previa. Sin HTML remoto ni carga de imágenes remotas.
 - GitHub REST: consulta de repositorios públicos o privados, vinculación, caché local de issues, PR, commits, ramas, releases, milestones y ejecuciones de Actions; historial de commits cacheado, vínculos muchos-a-muchos con tareas y sugerencias locales explícitas. Sincronización por proyecto con estado local, ETag para metadatos y páginas de recursos, actualización manual o automática al abrir y periódica, y cancelación. GitHub Projects v2 mediante GraphQL (lectura).
+- Actualizaciones manuales desde GitHub: Configuración → Actualizaciones consulta el último release público, muestra la versión instalada y publicada, notas y artefactos por plataforma con su SHA-256, y guarda el instalador en la carpeta `updates` solo tras verificar la suma publicada. No envía tokens, no consulta GitHub al iniciar y no instala automáticamente.
 - Selección e importación de repositorios GitHub de forma múltiple: los repositorios seleccionados crean proyectos locales independientes en el espacio de trabajo activo; los ya importados se identifican y no se duplican.
 - Integración MCP por proyecto para asistentes de IA: lectura de tareas/criterios y commits cacheados, propuestas revisables y escritura directa con permisos explícitos por conexión. Configuración local STDIO, adaptador HTTPS autenticado opcional y uso de túnel seguro para ChatGPT web. Consulta [guía MCP](docs/MCP.md).
 - Automatizaciones locales: al entrar una tarea a un estado, asignar una prioridad; reglas activables por proyecto.
@@ -105,6 +106,10 @@ O `bash scripts/build-windows.sh`. En Windows nativo: `powershell -ExecutionPoli
 
 Los paquetes no están firmados/notarizados en esta entrega. Para una distribución pública profesional configura firma y notarización según los requisitos de Apple y firma de código de Windows. El instalador Windows usa el bootstrapper de WebView2, que puede necesitar conexión si el runtime no está presente.
 
+### Releases automáticos con GitHub Actions
+
+El workflow `.github/workflows/release.yml` se activa al publicar una etiqueta `v*` (la versión de trabajo es `v1.1.0`) o manualmente con `workflow_dispatch`. Valida que la etiqueta coincida con `package.json`, `src-tauri/Cargo.toml` y `src-tauri/tauri.conf.json`; compila macOS 12+ Intel y Apple Silicon (`.dmg`), Windows x64 (NSIS `.exe`) y Ubuntu 22.04+ x64 (`.deb` y `.AppImage`); genera `SHA256SUMS.txt` y `<archivo>.sha256` con `scripts/collect-release.mjs`; verifica las sumas y publica la release con esos archivos. El workflow aún no se ha ejecutado y la etiqueta `v1.1.0` no se ha publicado; la compilación Linux, Windows y macOS ARM64 debe validarse en esas plataformas, y los artefactos no están firmados/notarizados.
+
 ## GitHub
 
 1. Crea o selecciona un proyecto local.
@@ -132,7 +137,7 @@ La restauración de una copia requiere que el esquema coincida con la versión a
 - Las automatizaciones tienen un disparador por estado y una acción de prioridad. No existe un motor general de workflows, temporizadores o scripts.
 - El roadmap presenta hitos ordenados por fecha; no tiene dependencias entre tareas ni Gantt. Las métricas usan alcance y fechas de finalización actuales, no un historial íntegro de cambios/reaperturas. El gráfico de burndown cubre hasta 366 días.
 - La interfaz combina una instantánea local acotada (hasta 500 tareas, 500 actividades de tareas, 500 registros de actividad y 1000 commits) con comandos paginados para tareas y actividad y consultas agregadas para métricas y progreso; Tareas y Actividad cargan más elementos bajo demanda. Las mediciones locales de referencia y sus límites están en `docs/VERIFICACION.md`. No existen mediciones en todos los equipos de destino ni certificación de accesibilidad. La localización inglesa es funcional en la interfaz principal; algunos errores de Rust y etiquetas técnicas están en español.
-- No hay telemetría propia ni autoupdater remoto. Las auditorías de dependencias y firma deben realizarse antes de producción.
+- No hay telemetría propia ni actualización automática: la comprobación y descarga de actualizaciones es manual y la instalación queda a cargo del usuario. Las auditorías de dependencias y firma deben realizarse antes de producción.
 
 ## Documentación
 

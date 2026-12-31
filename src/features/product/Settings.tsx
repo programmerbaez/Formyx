@@ -5,6 +5,7 @@ import { api, text } from './model';
 import { AvatarChip, ColorSwatches, StatusBadge, formatBytes } from './ui';
 import { BrandLogo } from '../../components/BrandLogo';
 import type { DatabaseInfo } from '../../lib/database';
+import { UpdatePanel } from './UpdatePanel';
 import { EntityActions, Title } from './viewShared';
 
 type BackupList = { directory: string; files: { name: string; bytes: number }[] };
@@ -351,15 +352,17 @@ export function Settings() {
 
       <Exchange />
 
+      <UpdatePanel />
+
       <div className="module section-space">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <BrandLogo size={48} />
           <h2 style={{ margin: 0 }}>{c.t('Acerca de Formyx', 'About Formyx')}</h2>
         </div>
-        <p style={{ fontWeight: 600, margin: '4px 0' }}>Formyx 1.0.0 · Andrés Báez · MIT</p>
+        <p style={{ fontWeight: 600, margin: '4px 0' }}>Formyx 1.1.0 · Andrés Báez · MIT</p>
         <p className="muted" style={{ margin: '2px 0' }}>Rust · Tauri · React · SQLite</p>
         <p className="muted" style={{ margin: '6px 0 0', fontSize: 12.5 }}>
-          {c.t('Versión candidata sin certificación de compilación.', 'Release candidate without verified native compilation.')}
+          {c.t('Versión candidata sin certificación de compilación multiplataforma.', 'Release candidate without verified cross-platform compilation.')}
         </p>
       </div>
     </section>

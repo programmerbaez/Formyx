@@ -13,6 +13,7 @@ pub mod repositories;
 pub mod services;
 mod team_merge;
 pub mod team_sync;
+pub mod updates;
 pub mod wiki;
 
 use tauri::Manager;
@@ -118,6 +119,10 @@ pub fn run() -> tauri::Result<()> {
             analysis_providers::analysis_provider_check,
             analysis_providers::analysis_gitdiagram_query,
             analysis_providers::analysis_external_result_get,
+            updates::updates_current,
+            updates::updates_check,
+            updates::updates_download,
+            updates::updates_open_release,
         ])
         .run(tauri::generate_context!())
 }

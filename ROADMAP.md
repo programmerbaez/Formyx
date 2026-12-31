@@ -1,4 +1,4 @@
-# Roadmap de Formyx — candidata 1.0.0
+# Roadmap de Formyx — candidata 1.1.0
 
 ## Auditoría de seis etapas y propuesta 1.1.0
 
@@ -20,7 +20,7 @@ Propuesta no garantizada: **1.1.0** para consolidar la Wiki/Architecture local, 
 | Estadísticas | Dashboard, distribución, velocidad | Pruebas Vitest incluidas; pendientes |
 | Automatizaciones | Cambio de estado → prioridad | Pruebas Rust incluidas; pendientes |
 | Colaboración opcional | Miembros locales, intercambio de copias | Pruebas Rust incluidas; pendientes |
-| Distribución | Scripts DMG, NSIS, cargo-xwin | Compilación y firma pendientes |
+| Distribución | Scripts DMG, NSIS, cargo-xwin y workflow de release con SHA-256 | Workflow preparado; ejecución, compilación Linux/Windows/ARM64 y firma pendientes |
 
 ## Antes de publicar
 
@@ -32,4 +32,4 @@ Propuesta no garantizada: **1.1.0** para consolidar la Wiki/Architecture local, 
 
 ## Ampliaciones no incluidas
 
-OAuth Device Flow y almacenamiento persistente seguro de credenciales; sincronización incremental y bidireccional con resolución de conflictos; colaboración remota en vivo o fusión de espacios; reglas avanzadas; editor de bloques ricos; Gantt y dependencias; historial de alcance y métricas históricas; distribución firmada y actualizaciones. El listado de repositorios GitHub sí ofrece paginación progresiva. Estas funciones no deben anunciarse como disponibles en esta candidata.
+OAuth Device Flow y almacenamiento persistente seguro de credenciales; sincronización incremental y bidireccional con resolución de conflictos; colaboración remota en vivo o fusión de espacios; reglas avanzadas; editor de bloques ricos; Gantt y dependencias; historial de alcance y métricas históricas; distribución firmada y aplicación automática de actualizaciones. El listado de repositorios GitHub sí ofrece paginación progresiva; la comprobación manual de actualizaciones con SHA-256 está incluida. Estas funciones no deben anunciarse como disponibles en esta candidata.

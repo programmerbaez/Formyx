@@ -361,3 +361,22 @@ Comprobaciones ejecutadas:
 - `git diff --check` — correcto.
 
 Límites: no se realizó una navegación manual en la aplicación Tauri/WebView ni en un navegador real; la verificación cubre compilación, auditoría y pruebas automatizadas de rutas y alias. La instalación limpia con `npm ci` en otro entorno y la validación nativa siguen pendientes.
+
+## Actualizaciones con SHA-256 y compilación multiplataforma
+
+- `src-tauri/src/updates.rs` añade `updates_current`, `updates_check`, `updates_download` y `updates_open_release`: consultan `GET https://api.github.com/repos/programmerbaez/Formyx/releases/latest` sin token, limitan tamaño y tiempo de respuesta, permiten redirecciones solo HTTPS hacia dominios de GitHub y descargan únicamente artefactos del último release público. La suma esperada se toma del campo `digest` o de `SHA256SUMS.txt`/`<archivo>.sha256` del release; si no hay suma publicada la descarga se bloquea y si no coincide se elimina el archivo `.part`. El archivo verificado se guarda en la carpeta `updates` del directorio de datos; no se ejecuta ningún instalador. `open_data_folder` acepta `kind: "updates"`.
+- `src/features/product/UpdatePanel.tsx` se muestra en Configuración → Actualizaciones con la versión instalada, plataforma, comprobación manual, notas, artefactos por plataforma con SHA-256 y acciones de descarga, abrir carpeta y abrir release. No se consulta la red al iniciar ni periódicamente. La versión de trabajo pasa a `1.1.0` en `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json` y textos de versión.
+- `.github/workflows/release.yml` se activa con etiquetas `v*` o `workflow_dispatch`: valida que la etiqueta coincida con la versión (`v1.1.0`), ejecuta `npm ci`, `npm run check` y `npm run test`, compila macOS 12+ Intel (`macos-15-intel`, `x86_64-apple-darwin`) y Apple Silicon (`macos-14`, `aarch64-apple-darwin`) con `.dmg`, Windows x64 (NSIS `.exe`) y Ubuntu 22.04 x64 (`.deb` y `.AppImage`), genera sumas con `scripts/collect-release.mjs`, las verifica con `sha256sum -c` y publica la release con `gh`. Los permisos de escritura quedan limitados al job de publicación.
+- Pruebas Rust añadidas (`updates::tests`): comparación de versiones, restricción de nombres, hosts y URLs, parseo de `SHA256SUMS`, clasificación y recomendación de artefactos por plataforma, y cálculo SHA-256 de archivo local con un vector conocido. El script de recopilación se probó con un directorio de artefactos simulado y `shasum -a 256 -c` local; el YAML se cargó con el parser de Ruby y se comprobó el fragmento de validación de etiqueta con `v1.1.0`.
+
+Comprobaciones ejecutadas:
+
+- `cargo fmt --all -- --check` (desde `src-tauri`) — correcto.
+- `cargo test --locked` (desde `src-tauri`) — correcto: 99 pruebas superadas y 3 ignoradas (82 de biblioteca, 14 de integración de producto y 3 de almacenamiento).
+- `npm run check` — correcto: TypeScript y ESLint sin errores.
+- `npm run test` — correcto: 69 pruebas Vitest en 15 archivos, incluidas 3 de `UpdatePanel.test.tsx`.
+- `npm run build:web` — correcto: 1868 módulos transformados, chunk principal de 51,88 kB y sin avisos de tamaño.
+- `python3 -m unittest discover -s tests -q` — correcto: 55 pruebas; `python3 tests/test_product_schema.py -v` — correcto: 24 pruebas.
+- `git diff --check` — correcto.
+
+Límites: el workflow de GitHub Actions no se ha ejecutado en GitHub, la etiqueta `v1.1.0` no se ha creado ni se ha publicado una release; la compilación Linux, Windows y macOS ARM64 no se ejecutó en este equipo (solo macOS Intel). Los artefactos no están firmados ni notarizados. La comprobación y descarga reales contra un release publicado de GitHub no se probaron: las pruebas usan fixtures locales y todavía no hay release publicado; la API pública sin token está sujeta al límite de GitHub y el repositorio debe ser público para consultar releases. En Linux, `keyring` mantiene su respaldo en memoria al no habilitarse un almacén del sistema, por lo que la sesión GitHub recordada no persiste tras reiniciar. `updates_open_release` abre el navegador mediante `open`; la instalación del archivo descargado es manual.

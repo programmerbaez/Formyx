@@ -1,0 +1,141 @@
+name: Release Formyx
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Etiqueta publicada (por ejemplo, v1.1.0)'
+        required: true
+        default: 'v1.1.0'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-22.04
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Verificar etiqueta y versión
+        run: |
+          node --input-type=module -e "
+          import { readFileSync } from 'node:fs';
+          const tag = process.env.RELEASE_TAG;
+          const pkg = JSON.parse(readFileSync('package.json', 'utf8')).version;
+          const conf = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8')).version;
+          const cargo = readFileSync('src-tauri/Cargo.toml', 'utf8').match(/^version = \"([^\"]+)\"/m)?.[1];
+          if (!tag || tag !== 'v' + pkg || conf !== pkg || cargo !== pkg) {
+            console.error(\`Etiqueta \${tag} no coincide con la versión de la aplicación (package=\${pkg}, tauri=\${conf}, cargo=\${cargo}).\`);
+            process.exit(1);
+          }
+          console.log(\`Versión \${pkg} verificada para \${tag}.\`);
+          "
+      - run: npm ci
+      - run: npm run check
+      - run: npm run test
+
+  build:
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-x64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            bundles: app,dmg
+          - name: macos-arm64
+            os: macos-14
+            target: aarch64-apple-darwin
+            bundles: app,dmg
+          - name: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: nsis
+          - name: linux-x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: deb,appimage
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '12.0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Instalar dependencias de Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - run: npm ci
+      - name: Compilar Formyx (${{ matrix.name }})
+        run: npm run build -- --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+      - name: Generar sumas SHA-256
+        run: node scripts/collect-release.mjs ${{ matrix.name }} ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: formyx-${{ matrix.name }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Reunir artefactos y verificar SHA-256
+        run: |
+          mkdir -p release-assets
+          : > release-assets/SHA256SUMS.txt
+          for dir in artifacts/*/; do
+            for file in "$dir"*; do
+              name="$(basename "$file")"
+              if [ "$name" = "SHA256SUMS.txt" ]; then
+                cat "$file" >> release-assets/SHA256SUMS.txt
+              else
+                cp "$file" "release-assets/$name"
+              fi
+            done
+          done
+          LC_ALL=C sort -k2 -o release-assets/SHA256SUMS.txt release-assets/SHA256SUMS.txt
+          (cd release-assets && sha256sum -c SHA256SUMS.txt)
+      - name: Publicar release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --title "Formyx ${RELEASE_TAG#v}" --generate-notes --verify-tag
+          fi
+          gh release upload "$RELEASE_TAG" release-assets/* --clobber
